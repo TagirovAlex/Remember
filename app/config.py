@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     admin_password: str = ""
     secret_key: str = ""
     database_path: str = "data/remember.db"
-    asset_version: str = "2026-12-04.4"
+    asset_version: str = "2026-12-04.5"
     tz: str = "Europe/Moscow"
     host: str = "0.0.0.0"
     port: int = 8000

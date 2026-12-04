@@ -19,6 +19,9 @@
   --sidebar-hover: rgba(236, 231, 219, 0.06);
   --sidebar-active: rgba(236, 231, 219, 0.1);
   --sidebar-accent: #d6a24a;
+  --select-bg: #2c2924;
+  --select-text: #ece7db;
+  --select-scheme: dark;
   --text: #1d1b17;
   --text-2: #555148;
   --text-3: #6b6558;
@@ -56,6 +59,9 @@
   --sidebar-hover: rgba(38, 33, 25, 0.04);
   --sidebar-active: #e3dccb;
   --sidebar-accent: #4b6b2a;
+  --select-bg: #fbf8f0;
+  --select-text: #211d17;
+  --select-scheme: light;
   --text: #211d17;
   --text-2: #544c40;
   --text-3: #6d6455;
@@ -93,6 +99,9 @@
   --sidebar-hover: rgba(223, 231, 229, 0.05);
   --sidebar-active: rgba(223, 231, 229, 0.08);
   --sidebar-accent: #5cc8b4;
+  --select-bg: #171d1e;
+  --select-text: #e6ecea;
+  --select-scheme: dark;
   --text: #e6ecea;
   --text-2: #a6b1af;
   --text-3: #879391;
@@ -484,10 +493,16 @@ img {
   padding: 0 8px;
   border: 1px solid var(--sidebar-line);
   border-radius: 8px;
-  background: var(--sidebar-hover);
-  color: var(--sidebar-text);
+  background: var(--select-bg);
+  color: var(--select-text);
+  color-scheme: var(--select-scheme);
   font: 13px var(--font-sans);
   cursor: pointer;
+}
+
+.theme-select option {
+  background: var(--select-bg);
+  color: var(--select-text);
 }
 
 .theme-select:hover {
