@@ -149,7 +149,10 @@
             <span>Ожидает подтверждения — нажмите «Подтвердить» в Telegram</span>
           </div>
         {% endif %}
-        <form class="inline-form" method="post" action="/settings/telegram">
+        <form class="inline-form" method="post" action="/settings/telegram"
+              data-confirm="Отвязать Telegram от аккаунта? Уведомления и команды бота перестанут приходить."
+              data-confirm-title="Отвязать Telegram?"
+              data-confirm-ok="Отвязать">
           <input type="hidden" name="telegram_id" value="">
           <button class="btn btn--danger btn--sm" type="submit">Отвязать</button>
         </form>

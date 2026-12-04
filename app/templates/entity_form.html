@@ -53,7 +53,10 @@
       <div class="image-preview">
         <img src="{{ image_url }}" alt="Текущая картинка">
         <button class="btn btn--danger btn--sm" type="submit"
-                formaction="{{ image_delete_url }}">{{ helpers.icon('trash', 16) }}Удалить</button>
+                formaction="{{ image_delete_url }}"
+                data-confirm="Удалить картинку? Она будет удалена из записи."
+                data-confirm-title="Удалить картинку?"
+                data-confirm-ok="Удалить">{{ helpers.icon('trash', 16) }}Удалить</button>
       </div>
       {% endif %}
       <div class="field">

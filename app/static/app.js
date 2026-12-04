@@ -129,6 +129,80 @@
     });
   }
 
+  function initConfirmations() {
+    var dialog = document.querySelector("[data-confirm-dialog]");
+    if (!dialog) return;
+
+    var title = dialog.querySelector("[data-confirm-title]");
+    var message = dialog.querySelector("[data-confirm-message]");
+    var accept = dialog.querySelector("[data-confirm-accept]");
+    var cancel = dialog.querySelector("[data-confirm-cancel]");
+    var pending = null;
+
+    function close() {
+      pending = null;
+      if (typeof dialog.close === "function") dialog.close();
+    }
+
+    function submitPending() {
+      var next = pending;
+      close();
+      if (!next) return;
+      next.form.dataset.confirmed = "1";
+      if (typeof next.form.requestSubmit === "function") {
+        next.form.requestSubmit(next.trigger || undefined);
+      } else {
+        next.form.submit();
+      }
+    }
+
+    function show(form, trigger, source) {
+      if (dialog.open) return;
+      pending = { form: form, trigger: trigger };
+      title.textContent = source.dataset.confirmTitle || "Подтвердить действие";
+      message.textContent = source.dataset.confirm || "Вы уверены?";
+      accept.textContent = source.dataset.confirmOk || "Удалить";
+
+      if (typeof dialog.showModal === "function") {
+        dialog.showModal();
+        cancel.focus();
+      } else if (window.confirm(title.textContent + "\n\n" + message.textContent)) {
+        submitPending();
+      } else {
+        pending = null;
+      }
+    }
+
+    cancel.addEventListener("click", close);
+    accept.addEventListener("click", submitPending);
+    dialog.addEventListener("cancel", function (event) {
+      event.preventDefault();
+      close();
+    });
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) close();
+    });
+
+    document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+      form.addEventListener("submit", function (event) {
+        if (form.dataset.confirmed === "1") {
+          delete form.dataset.confirmed;
+          return;
+        }
+        event.preventDefault();
+        show(form, null, form);
+      });
+    });
+
+    document.querySelectorAll("button[data-confirm], input[type='submit'][data-confirm]").forEach(function (button) {
+      button.addEventListener("click", function (event) {
+        if (!button.form) return;
+        event.preventDefault();
+        show(button.form, button, button);
+      });
+    });
+  }
+
   function initReminderSchedule() {
     var form = document.querySelector("[data-recurrence-form]");
     if (!form) return;
@@ -202,6 +276,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     initNavigation();
     initThemePickers();
+    initConfirmations();
     initReminderSchedule();
     initReports();
   });

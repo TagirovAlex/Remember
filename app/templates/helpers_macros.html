@@ -117,7 +117,10 @@
               {% endif %}
               <a class="btn btn--secondary btn--sm btn--icon" href="{{ edit_url }}/{{ row.id }}/edit"
                  title="Изменить" aria-label="Изменить">{{ icon('pencil', 16) }}</a>
-              <form class="inline-form" method="post" action="{{ edit_url }}/{{ row.id }}/delete">
+              <form class="inline-form" method="post" action="{{ edit_url }}/{{ row.id }}/delete"
+                    data-confirm="Удалить запись «{{ row.name }}»? Это действие нельзя отменить."
+                    data-confirm-title="Удалить запись?"
+                    data-confirm-ok="Удалить">
                 <button class="btn btn--danger btn--sm btn--icon" type="submit"
                         title="Удалить" aria-label="Удалить">{{ icon('trash', 16) }}</button>
               </form>
@@ -206,7 +209,10 @@
         <form class="inline-form" method="post" action="/reminders/{{ row.id }}/toggle">
           <button class="btn btn--ghost btn--sm" type="submit">{{ 'Остановить' if row.is_active else 'Включить' }}</button>
         </form>
-        <form class="inline-form" method="post" action="/reminders/{{ row.id }}/delete">
+        <form class="inline-form" method="post" action="/reminders/{{ row.id }}/delete"
+              data-confirm="Удалить напоминание «{{ row.title }}»? Это действие нельзя отменить."
+              data-confirm-title="Удалить напоминание?"
+              data-confirm-ok="Удалить">
           <button class="btn btn--danger btn--sm" type="submit">Удалить</button>
         </form>
       </div>

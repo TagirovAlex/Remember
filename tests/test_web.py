@@ -118,6 +118,15 @@ async def test_dashboard_authed(client):
     assert "Дашборд" in response.text
 
 
+async def test_delete_actions_require_confirmation(client, session_factory):
+    await _add_subscription(session_factory, "Netflix", date(2026, 9, 20))
+    await _login(client)
+    response = await client.get("/subscriptions")
+    assert response.status_code == 200
+    assert "data-confirm-dialog" in response.text
+    assert 'data-confirm="Удалить запись' in response.text
+
+
 async def test_dashboard_with_entities(client, session_factory):
     await _add_subscription(session_factory, "Netflix", date(2026, 9, 20))
     async with session_factory() as session:

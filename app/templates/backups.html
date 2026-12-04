@@ -31,7 +31,10 @@
           <td class="actions">
             <div class="row-actions">
               <a class="btn btn--secondary btn--sm" href="/backups/download/{{ backup.name }}">{{ helpers.icon('download', 16) }}Скачать</a>
-              <form class="inline-form" method="post" action="/backups/{{ backup.name }}/delete">
+              <form class="inline-form" method="post" action="/backups/{{ backup.name }}/delete"
+                    data-confirm="Удалить бэкап {{ backup.name }}? Восстановить его из корзины будет нельзя."
+                    data-confirm-title="Удалить бэкап?"
+                    data-confirm-ok="Удалить">
                 <button class="btn btn--danger btn--sm btn--icon" type="submit"
                         title="Удалить" aria-label="Удалить">{{ helpers.icon('trash', 16) }}</button>
               </form>

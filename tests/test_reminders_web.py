@@ -199,6 +199,7 @@ async def test_reminders_list_shows_title_and_schedule(client):
     assert response.status_code == 200
     assert "Зарядка" in response.text
     assert "Пн, Ср, Пт" in response.text
+    assert 'data-confirm="Удалить напоминание' in response.text
 
 
 async def test_edit_toggle_delete_reminder(client, session_factory):

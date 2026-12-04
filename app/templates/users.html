@@ -32,14 +32,20 @@
           <td class="actions">
             <div class="row-actions">
               {% if row.totp == 'Включена' %}
-              <form class="inline-form" method="post" action="/users/{{ row.id }}/2fa/reset">
+              <form class="inline-form" method="post" action="/users/{{ row.id }}/2fa/reset"
+                    data-confirm="Сбросить 2FA для «{{ row.username }}»? Текущие сессии пользователя завершатся."
+                    data-confirm-title="Сбросить 2FA?"
+                    data-confirm-ok="Сбросить">
                 <button class="btn btn--secondary btn--sm btn--icon" type="submit"
                         title="Сбросить 2FA" aria-label="Сбросить 2FA">{{ helpers.icon('shield', 16) }}</button>
               </form>
               {% endif %}
               <a class="btn btn--secondary btn--sm btn--icon" href="/users/{{ row.id }}/edit"
                  title="Изменить" aria-label="Изменить">{{ helpers.icon('pencil', 16) }}</a>
-              <form class="inline-form" method="post" action="/users/{{ row.id }}/delete">
+              <form class="inline-form" method="post" action="/users/{{ row.id }}/delete"
+                    data-confirm="Удалить пользователя «{{ row.username }}»? Все его данные и история платежей будут удалены."
+                    data-confirm-title="Удалить пользователя?"
+                    data-confirm-ok="Удалить">
                 <button class="btn btn--danger btn--sm btn--icon" type="submit"
                         title="Удалить" aria-label="Удалить">{{ helpers.icon('trash', 16) }}</button>
               </form>
