@@ -219,18 +219,26 @@
   {% set current = {'light': 'ops', 'dark': 'signal'}.get(current or 'ops', current or 'ops') %}
   {% if compact %}
   <div class="theme-picker theme-picker--compact">
-    <label class="theme-picker-label" for="theme-select">Оформление</label>
+    <div class="theme-picker-head">
+      <label class="theme-picker-label" for="theme-select">Оформление</label>
+      <div class="theme-mode" role="group" aria-label="Светлая или тёмная тема">
+        <button type="button" class="theme-mode-btn {{ 'is-active' if current != 'signal' else '' }}"
+                data-theme-mode="light" aria-pressed="{{ 'true' if current != 'signal' else 'false' }}">Светлая</button>
+        <button type="button" class="theme-mode-btn {{ 'is-active' if current == 'signal' else '' }}"
+                data-theme-mode="dark" aria-pressed="{{ 'true' if current == 'signal' else 'false' }}">Тёмная</button>
+      </div>
+    </div>
     <select class="theme-select" id="theme-select" data-theme-select aria-label="Тема оформления">
-      <option value="ops" {% if current == 'ops' %}selected{% endif %}>Ops-журнал</option>
-      <option value="paper" {% if current == 'paper' %}selected{% endif %}>Тихая бумага</option>
-      <option value="signal" {% if current == 'signal' %}selected{% endif %}>Приборная панель</option>
+      <option value="ops" {% if current == 'ops' %}selected{% endif %}>Ops-журнал · светлая</option>
+      <option value="paper" {% if current == 'paper' %}selected{% endif %}>Тихая бумага · светлая</option>
+      <option value="signal" {% if current == 'signal' %}selected{% endif %}>Приборная панель · тёмная</option>
     </select>
   </div>
   {% else %}
   {% set options = [
-    ('ops', 'Ops-журнал', 'Графит и латунь'),
-    ('paper', 'Тихая бумага', 'Бумага и чернила'),
-    ('signal', 'Приборная панель', 'Тёмный пульт')
+    ('ops', 'Ops-журнал', 'Графит и латунь · светлая'),
+    ('paper', 'Тихая бумага', 'Бумага и чернила · светлая'),
+    ('signal', 'Приборная панель', 'Тёмный пульт · тёмная')
   ] %}
   <div class="theme-picker theme-picker--full" role="group" aria-label="Тема оформления">
     {% for value, label, description in options %}

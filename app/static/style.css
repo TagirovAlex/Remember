@@ -51,7 +51,7 @@
   --surface-3: #e6dfcf;
   --sidebar-bg: #efe9dc;
   --sidebar-text: #262119;
-  --sidebar-muted: #6f6657;
+  --sidebar-muted: #665d4f;
   --sidebar-line: rgba(38, 33, 25, 0.14);
   --sidebar-hover: rgba(38, 33, 25, 0.04);
   --sidebar-active: #e3dccb;
@@ -431,6 +431,44 @@ img {
   flex-direction: column;
   gap: 6px;
   padding: 0 6px 12px;
+}
+
+.theme-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.theme-mode {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--sidebar-line);
+  border-radius: 8px;
+  background: var(--sidebar-hover);
+}
+
+.theme-mode-btn {
+  min-height: 22px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sidebar-muted);
+  font: 11px var(--font-sans);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.theme-mode-btn:hover {
+  color: var(--sidebar-text);
+}
+
+.theme-mode-btn.is-active {
+  background: var(--sidebar-active);
+  color: var(--sidebar-text);
 }
 
 .theme-picker-label {
@@ -1917,7 +1955,7 @@ input[type="file"]::file-selector-button {
 }
 
 .theme-choice-desc {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: 11px;
   line-height: 16px;
 }

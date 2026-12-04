@@ -2,7 +2,7 @@
 {% import "helpers_macros.html" as helpers %}
 {% set raw_theme = (request.state.user.theme or 'ops') if request.state.user else 'ops' %}
 {% set current_theme = {'light': 'ops', 'dark': 'signal'}.get(raw_theme, raw_theme) %}
-{% set theme_names = {'ops': 'Ops-журнал', 'paper': 'Тихая бумага', 'signal': 'Приборная панель'} %}
+{% set theme_names = {'ops': 'Ops-журнал · светлая', 'paper': 'Тихая бумага · светлая', 'signal': 'Приборная панель · тёмная'} %}
 {% block title %}Настройки — Remember{% endblock %}
 {% block content %}
 <div class="page-head">

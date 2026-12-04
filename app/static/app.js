@@ -6,13 +6,17 @@
 
   var THEME_ALIASES = { light: "ops", dark: "signal" };
   var THEME_NAMES = {
-    ops: "Ops-журнал",
-    paper: "Тихая бумага",
-    signal: "Приборная панель",
+    ops: "Ops-журнал · светлая",
+    paper: "Тихая бумага · светлая",
+    signal: "Приборная панель · тёмная",
   };
 
   function canonicalTheme(theme) {
     return THEME_ALIASES[theme] || theme || "ops";
+  }
+
+  function themeMode(theme) {
+    return canonicalTheme(theme) === "signal" ? "dark" : "light";
   }
 
   function applyTheme(theme) {
@@ -21,6 +25,12 @@
 
     document.querySelectorAll("[data-theme-option]").forEach(function (button) {
       var active = button.dataset.themeOption === next;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+
+    document.querySelectorAll("[data-theme-mode]").forEach(function (button) {
+      var active = button.dataset.themeMode === themeMode(next);
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
     });
@@ -67,6 +77,17 @@
     document.querySelectorAll("[data-theme-option]").forEach(function (button) {
       button.addEventListener("click", function () {
         saveTheme(button.dataset.themeOption);
+      });
+    });
+
+    document.querySelectorAll("[data-theme-mode]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        var current = canonicalTheme(document.documentElement.dataset.theme);
+        if (button.dataset.themeMode === "dark") {
+          saveTheme("signal");
+        } else {
+          saveTheme(current === "signal" ? "ops" : current);
+        }
       });
     });
   }

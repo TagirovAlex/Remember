@@ -6,6 +6,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.config import settings
 from app.routers import api, web
 from app.services.notify import fmt_money
 
@@ -38,6 +39,7 @@ def _render_error(request: Request, code: int, message: str) -> HTMLResponse:
 def create_app() -> FastAPI:
     """Build the FastAPI application: Jinja2 web UI plus a JSON API."""
     web.templates.env.filters["money"] = fmt_money
+    web.templates.env.globals["asset_version"] = settings.asset_version
     app = FastAPI(title="Remember")
     app.mount(
         "/static",
