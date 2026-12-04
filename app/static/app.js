@@ -92,6 +92,38 @@
     });
   }
 
+  function initThemeMenu() {
+    var menu = document.querySelector("[data-theme-menu]");
+    if (!menu) return;
+    var trigger = menu.querySelector("[data-theme-menu-trigger]");
+    var list = menu.querySelector("[data-theme-menu-list]");
+    if (!trigger || !list) return;
+
+    function setOpen(open) {
+      list.hidden = !open;
+      trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    trigger.addEventListener("click", function (event) {
+      event.stopPropagation();
+      setOpen(list.hidden);
+    });
+
+    document.addEventListener("click", function (event) {
+      if (!menu.contains(event.target)) setOpen(false);
+    });
+
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") setOpen(false);
+    });
+
+    list.querySelectorAll("[data-theme-option]").forEach(function (option) {
+      option.addEventListener("click", function () {
+        setOpen(false);
+      });
+    });
+  }
+
   function initNavigation() {
     var toggle = document.querySelector("[data-nav-toggle]");
     var sidebar = document.querySelector("[data-sidebar]");
@@ -276,6 +308,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     initNavigation();
     initThemePickers();
+    initThemeMenu();
     initConfirmations();
     initReminderSchedule();
     initReports();

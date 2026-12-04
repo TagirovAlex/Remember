@@ -19,9 +19,6 @@
   --sidebar-hover: rgba(236, 231, 219, 0.06);
   --sidebar-active: rgba(236, 231, 219, 0.1);
   --sidebar-accent: #d6a24a;
-  --select-bg: #2c2924;
-  --select-text: #ece7db;
-  --select-scheme: dark;
   --text: #1d1b17;
   --text-2: #555148;
   --text-3: #6b6558;
@@ -59,9 +56,6 @@
   --sidebar-hover: rgba(38, 33, 25, 0.04);
   --sidebar-active: #e3dccb;
   --sidebar-accent: #4b6b2a;
-  --select-bg: #fbf8f0;
-  --select-text: #211d17;
-  --select-scheme: light;
   --text: #211d17;
   --text-2: #544c40;
   --text-3: #6d6455;
@@ -99,9 +93,6 @@
   --sidebar-hover: rgba(223, 231, 229, 0.05);
   --sidebar-active: rgba(223, 231, 229, 0.08);
   --sidebar-accent: #5cc8b4;
-  --select-bg: #171d1e;
-  --select-text: #e6ecea;
-  --select-scheme: dark;
   --text: #e6ecea;
   --text-2: #a6b1af;
   --text-3: #879391;
@@ -487,26 +478,73 @@ img {
   line-height: 16px;
 }
 
-.theme-select {
+.theme-menu {
+  position: relative;
+}
+
+.theme-menu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   height: 32px;
   padding: 0 8px;
   border: 1px solid var(--sidebar-line);
   border-radius: 8px;
-  background: var(--select-bg);
-  color: var(--select-text);
-  color-scheme: var(--select-scheme);
+  background: var(--sidebar-hover);
+  color: var(--sidebar-text);
   font: 13px var(--font-sans);
+  text-align: left;
   cursor: pointer;
 }
 
-.theme-select option {
-  background: var(--select-bg);
-  color: var(--select-text);
+.theme-menu-trigger:hover {
+  border-color: var(--sidebar-muted);
 }
 
-.theme-select:hover {
-  border-color: var(--sidebar-muted);
+.theme-menu-trigger .icon {
+  color: var(--sidebar-muted);
+}
+
+.theme-menu-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  padding: 4px;
+  border: 1px solid var(--sidebar-line);
+  border-radius: 10px;
+  background: var(--sidebar-bg);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28);
+}
+
+.theme-menu-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sidebar-text);
+  font: 13px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-menu-option:hover,
+.theme-menu-option.is-active {
+  background: var(--sidebar-active);
+}
+
+.theme-menu-mode {
+  color: var(--sidebar-muted);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .sidebar-logout {

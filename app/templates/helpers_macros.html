@@ -36,6 +36,8 @@
   <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>
   {%- elif name == 'menu' -%}
   <path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>
+  {%- elif name == 'chevron-down' -%}
+  <path d="m6 9 6 6 6-6"/>
   {%- elif name == 'shield' -%}
   <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
   {%- elif name == 'wallet' -%}
@@ -224,9 +226,14 @@
 {% macro theme_picker(current, compact=false) %}
   {% set current = {'light': 'ops', 'dark': 'signal'}.get(current or 'ops', current or 'ops') %}
   {% if compact %}
-  <div class="theme-picker theme-picker--compact">
+  {% set compact_options = [
+    ('ops', 'Ops-журнал', 'светлая'),
+    ('paper', 'Тихая бумага', 'светлая'),
+    ('signal', 'Приборная панель', 'тёмная')
+  ] %}
+  <div class="theme-picker theme-picker--compact" data-theme-menu>
     <div class="theme-picker-head">
-      <label class="theme-picker-label" for="theme-select">Оформление</label>
+      <span class="theme-picker-label">Оформление</span>
       <div class="theme-mode" role="group" aria-label="Светлая или тёмная тема">
         <button type="button" class="theme-mode-btn {{ 'is-active' if current != 'signal' else '' }}"
                 data-theme-mode="light" aria-pressed="{{ 'true' if current != 'signal' else 'false' }}">Светлая</button>
@@ -234,11 +241,25 @@
                 data-theme-mode="dark" aria-pressed="{{ 'true' if current == 'signal' else 'false' }}">Тёмная</button>
       </div>
     </div>
-    <select class="theme-select" id="theme-select" data-theme-select aria-label="Тема оформления">
-      <option value="ops" {% if current == 'ops' %}selected{% endif %}>Ops-журнал · светлая</option>
-      <option value="paper" {% if current == 'paper' %}selected{% endif %}>Тихая бумага · светлая</option>
-      <option value="signal" {% if current == 'signal' %}selected{% endif %}>Приборная панель · тёмная</option>
-    </select>
+    <div class="theme-menu">
+      <button type="button" class="theme-menu-trigger" data-theme-menu-trigger
+              aria-haspopup="listbox" aria-expanded="false" aria-label="Тема оформления">
+        <span data-theme-current>
+          {% for value, label, mode in compact_options %}{% if current == value %}{{ label }} · {{ mode }}{% endif %}{% endfor %}
+        </span>
+        {{ icon('chevron-down', 14) }}
+      </button>
+      <div class="theme-menu-list" data-theme-menu-list role="listbox" aria-label="Тема оформления" hidden>
+        {% for value, label, mode in compact_options %}
+        <button type="button" class="theme-menu-option {{ 'is-active' if current == value else '' }}"
+                role="option" aria-selected="{{ 'true' if current == value else 'false' }}"
+                data-theme-option="{{ value }}">
+          <span>{{ label }}</span>
+          <span class="theme-menu-mode">{{ mode }}</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
   </div>
   {% else %}
   {% set options = [
