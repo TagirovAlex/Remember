@@ -21,7 +21,7 @@ from app.models import Base, Server, Setting, Subscription
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION_KEY = "schema_version"
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 _COLUMN_DEFS: dict[str, list[tuple[str, str]]] = {
     "users": [
@@ -248,7 +248,16 @@ async def migrate_schema(session: AsyncSession) -> None:
             await session.execute(text(f"CREATE INDEX {index_name} ON {table}({columns})"))
         changed = True
 
-    if await session.get(Setting, SCHEMA_VERSION_KEY) is None:
+    for old_theme, new_theme in (("light", "ops"), ("dark", "signal")):
+        result = await session.execute(
+            text("UPDATE users SET theme = :new WHERE theme = :old"),
+            {"new": new_theme, "old": old_theme},
+        )
+        if result.rowcount:
+            changed = True
+
+    version = await session.get(Setting, SCHEMA_VERSION_KEY)
+    if version is None:
         session.add(
             Setting(
                 key=SCHEMA_VERSION_KEY,
@@ -256,6 +265,10 @@ async def migrate_schema(session: AsyncSession) -> None:
                 updated_at=datetime.now(UTC),
             )
         )
+        changed = True
+    elif version.value != SCHEMA_VERSION:
+        version.value = SCHEMA_VERSION
+        version.updated_at = datetime.now(UTC)
         changed = True
 
     if changed:

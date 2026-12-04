@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Напоминания — Remember{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Учёт</p>
+    <h1>Напоминания</h1>
+    <p class="page-meta">Активных {{ active_count }} · Остановленных {{ paused_count }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/reminders/new">{{ helpers.icon('plus', 16) }}Новое напоминание</a>
+  </div>
+</div>
+{{ helpers.flashes(request) }}
+
+{% set active_rows = rows|selectattr('is_active')|list %}
+{% set paused_rows = rows|rejectattr('is_active')|list %}
+
+{% if rows %}
+  <section class="panel" aria-labelledby="active-reminders-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="active-reminders-title">Активные</h2>
+      <span class="panel-meta">{{ helpers.plural(active_rows|length, 'напоминание', 'напоминания', 'напоминаний') }}</span>
+    </div>
+    {% if active_rows %}
+      {{ helpers.reminder_timeline(active_rows, emphasize_first=true) }}
+    {% else %}
+      <p class="empty-text">Нет активных напоминаний</p>
+    {% endif %}
+  </section>
+
+  {% if paused_rows %}
+  <section class="panel" aria-labelledby="paused-reminders-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="paused-reminders-title">Остановленные</h2>
+      <span class="panel-meta">{{ helpers.plural(paused_rows|length, 'напоминание', 'напоминания', 'напоминаний') }}</span>
+    </div>
+    {{ helpers.reminder_timeline(paused_rows) }}
+  </section>
+  {% endif %}
+{% else %}
+<div class="empty">
+  {{ helpers.icon('bell', 18) }}
+  <p class="empty-title">Напоминаний пока нет</p>
+  <p class="empty-text">Создайте разовое напоминание или серию — доставка придёт в Telegram</p>
+  <a class="btn btn--secondary btn--sm" href="/reminders/new">Новое напоминание</a>
+</div>
+{% endif %}
+{% endblock %}

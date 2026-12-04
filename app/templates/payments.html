@@ -1,32 +1,43 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% block title %}Платежи — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Платежи</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Финансы</p>
+    <h1>Платежи</h1>
+    <p class="page-meta">{{ helpers.plural(rows|length, 'запись', 'записи', 'записей') }}</p>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
 {% if rows %}
-<div class="table-responsive">
-  <table class="data-table">
-    <thead>
-      <tr><th>Тип</th><th>Название</th><th>Сумма</th><th>За период</th><th>Оплачено</th><th>Кто</th><th>Заметки</th></tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
+<section class="panel">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Тип</th><th>Название</th><th class="num">Сумма</th><th>За период</th><th>Оплачено</th><th>Кто</th><th>Заметки</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
         <tr>
           <td>{{ row.type }}</td>
           <td>{{ row.name }}</td>
-          <td>{{ row.amount }}</td>
+          <td class="num">{{ row.amount }}</td>
           <td>{{ row.due_date }}</td>
           <td>{{ row.paid_date }}</td>
           <td>{{ row.who }}</td>
-          <td>{{ row.notes }}</td>
+          <td class="cell-notes">{{ row.notes }}</td>
         </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% else %}
-<p>Платежей пока нет.</p>
+<div class="empty">
+  {{ helpers.icon('wallet', 18) }}
+  <p class="empty-title">Платежей пока нет</p>
+  <p class="empty-text">История появится после первой отметки «Оплачено»</p>
+</div>
 {% endif %}
 {% endblock %}

@@ -1,42 +1,72 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% set back_url = action.rsplit('/', 1)[0] if action.count('/') > 1 else action %}
+{% block title %}{{ title }} — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>{{ title }}</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Журнал</p>
+    <h1>{{ title }}</h1>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--secondary" href="{{ back_url }}">{{ helpers.icon('arrow-left', 16) }}Назад</a>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
-<form method="post" action="{{ action }}" class="form-card" enctype="multipart/form-data">
-  {% for field in fields %}
-    {% if field.type == 'checkbox' %}
-      <label class="checkbox-row">
+<form method="post" action="{{ action }}" class="form-panel" enctype="multipart/form-data">
+  <div class="form-grid">
+    {% for field in fields %}
+      {% if field.type == 'checkbox' %}
+      <label class="check field--full">
         <input type="checkbox" name="{{ field.name }}" {% if field.value %}checked{% endif %}>
         {{ field.label }}
       </label>
-    {% elif field.type == 'select' %}
-      <label for="{{ field.name }}">{{ field.label }}</label>
-      <select id="{{ field.name }}" name="{{ field.name }}">
-        {% for value, caption in field.options %}
-          <option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ caption }}</option>
-        {% endfor %}
-      </select>
-    {% elif field.type == 'textarea' %}
-      <label for="{{ field.name }}">{{ field.label }}</label>
-      <textarea id="{{ field.name }}" name="{{ field.name }}" rows="3">{{ field.value }}</textarea>
-    {% else %}
-      <label for="{{ field.name }}">{{ field.label }}</label>
-      <input type="{{ field.type }}" id="{{ field.name }}" name="{{ field.name }}"
-             value="{{ field.value }}" {% if field.required %}required{% endif %}>
-    {% endif %}
-  {% endfor %}
-  <label for="image">Картинка</label>
-  {% if image_url %}
-    <div class="image-preview">
-      <img src="{{ image_url }}" alt="Картинка">
-      <button class="btn btn-danger btn-sm" type="submit"
-              formaction="{{ image_delete_url }}">Удалить</button>
+      {% elif field.type == 'select' %}
+      <div class="field">
+        <label class="field-label" for="{{ field.name }}">{{ field.label }}</label>
+        <select id="{{ field.name }}" name="{{ field.name }}">
+          {% for value, caption in field.options %}
+            <option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ caption }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% elif field.type == 'textarea' %}
+      <div class="field field--full">
+        <label class="field-label" for="{{ field.name }}">{{ field.label }}</label>
+        <textarea id="{{ field.name }}" name="{{ field.name }}" rows="3">{{ field.value }}</textarea>
+      </div>
+      {% else %}
+      <div class="field">
+        <label class="field-label" for="{{ field.name }}">{{ field.label }}</label>
+        <input type="{{ field.type }}" id="{{ field.name }}" name="{{ field.name }}"
+               value="{{ field.value }}" {% if field.required %}required{% endif %}>
+        {% if field.hint %}<span class="field-hint">{{ field.hint }}</span>{% endif %}
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  <div class="form-section">
+    <p class="form-section-title">Картинка</p>
+    <div class="image-field">
+      {% if image_url %}
+      <div class="image-preview">
+        <img src="{{ image_url }}" alt="Текущая картинка">
+        <button class="btn btn--danger btn--sm" type="submit"
+                formaction="{{ image_delete_url }}">{{ helpers.icon('trash', 16) }}Удалить</button>
+      </div>
+      {% endif %}
+      <div class="field">
+        <label class="field-label" for="image">Файл</label>
+        <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/webp">
+        <span class="field-hint">PNG, JPEG или WebP до 2 МБ; квадрат до 256×256</span>
+      </div>
     </div>
-  {% endif %}
-  <input type="file" id="image" name="image" accept="image/png,image/jpeg,image/webp">
-  <button class="btn" type="submit">Сохранить</button>
+  </div>
+
+  <div class="form-actions">
+    <button class="btn" type="submit">Сохранить</button>
+    <a class="btn btn--secondary" href="{{ back_url }}">Назад</a>
+  </div>
 </form>
 {% endblock %}

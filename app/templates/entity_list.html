@@ -1,10 +1,23 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% block title %}{{ title }} — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>{{ title }}</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Журнал</p>
+    <h1>{{ title }}</h1>
+    <p class="page-meta">{{ helpers.plural(rows|length, 'запись', 'записи', 'записей') }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ add_url }}">{{ helpers.icon('plus', 16) }}Добавить</a>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
-<a class="btn" href="{{ add_url }}">+ Добавить</a>
+{% if rows %}
+<section class="panel">
+  {{ helpers.entity_table(columns, rows, edit_url, next_url) }}
+</section>
+{% else %}
 {{ helpers.entity_table(columns, rows, edit_url, next_url) }}
+{% endif %}
 {% endblock %}

@@ -1,12 +1,12 @@
 import logging
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import and_, delete, func, or_, select, update
@@ -14,21 +14,38 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import (
+    PENDING_2FA_COOKIE,
     SESSION_COOKIE,
     authenticate_user,
+    clear_pending_2fa_cookie,
+    cookie_secure,
+    create_pending_2fa_cookie,
     create_session_cookie,
     get_current_user,
     get_session_secret,
     require_admin,
     session_ttl_seconds,
+    set_pending_2fa_cookie,
+    verify_pending_2fa_cookie,
 )
 from app.bot.manager import bot_manager
 from app.config import settings
 from app.db import get_session
-from app.models import BotSubscriber, OneTimeExpense, Payment, Server, Subscription, User
+from app.models import (
+    BotSubscriber,
+    OneTimeExpense,
+    Payment,
+    Reminder,
+    Server,
+    Subscription,
+    User,
+)
 from app.ratelimit import RateLimiter, rate_limiter
 from app.schemas import (
+    THEME_LABELS,
+    THEMES,
     OneTimeExpenseBase,
+    ReminderBase,
     ServerBase,
     SubscriptionBase,
     TelegramIdUpdate,
@@ -45,6 +62,7 @@ from app.services.billing import (
     owned_payments,
     period_report,
 )
+from app.services import reminders, twofactor
 from app.services.images import delete_image, image_path, image_url, save_image
 from app.services.notify import fmt_money
 
@@ -58,25 +76,23 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 # Separate limiter for the login endpoint (brute-force protection); the
 # registration limiter is stricter because accounts can be created there.
 login_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)
+totp_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)
 
 
 def _set_session_cookie(
     response: RedirectResponse, request: Request, token: str, max_age: int
 ) -> None:
     """Attach the signed session cookie to a response."""
-    secure = (
-        request.headers.get("x-forwarded-proto", "") == "https"
-        or request.url.scheme == "https"
-    )
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=max_age,
         httponly=True,
         samesite="lax",
-        secure=secure,
+        secure=cookie_secure(request),
     )
 
+THEME_CHOICES = [(key, THEME_LABELS[key]) for key in THEMES]
 KIND_LABELS = {"gpu": "GPU", "vm": "VM", "dedicated": "Dedicated"}
 PERIOD_LABELS = {"monthly": "Ежемесячно", "quarterly": "Раз в квартал", "yearly": "Раз в год"}
 STATUS_LABELS = {"active": "Активна", "paused": "На паузе", "archived": "Архив"}
@@ -151,6 +167,12 @@ def _opt_date(value: str | None) -> date | None:
     return date.fromisoformat(value)
 
 
+def _opt_int(value: str | None) -> int | None:
+    if value is None or str(value).strip() == "":
+        return None
+    return int(str(value).strip())
+
+
 def _server_row(server: Server) -> dict:
     return {
         "id": server.id,
@@ -197,6 +219,94 @@ def _expense_row(expense: OneTimeExpense) -> dict:
         "notes": expense.notes or "—",
         "image": image_url("expense", expense.id) if expense.image else None,
     }
+
+
+def _reminder_row(reminder: Reminder, tz_name: str) -> dict:
+    start_date = reminders.to_local(reminder.start_at, tz_name).date()
+    return {
+        "id": reminder.id,
+        "title": reminder.title,
+        "notes": reminder.notes or "",
+        "schedule": reminders.schedule_label(
+            reminder.recurrence,
+            weekdays=reminders.parse_weekdays(reminder.weekdays),
+            month_day=reminder.month_day,
+            interval_days=reminder.interval_days,
+            start_date=start_date,
+        ),
+        "next_at": (
+            reminders.format_local(reminder.next_at, tz_name)
+            if reminder.next_at is not None
+            else "—"
+        ),
+        "status": "Активно" if reminder.is_active else "Остановлено",
+        "is_active": bool(reminder.is_active),
+        "recurrence": reminder.recurrence,
+    }
+
+
+def _parse_reminder(
+    form,
+    tz_name: str,
+    now_utc: datetime,
+    *,
+    allow_past_once: bool = False,
+) -> tuple[ReminderBase, datetime, datetime | None]:
+    """Validate reminder form data and return local start/next as UTC.
+
+    When ``allow_past_once`` is true, an already fired one-off reminder parses
+    with ``next_at=None`` so its title/notes can still be edited.
+    """
+    raw_weekdays = (
+        form.getlist("weekdays")
+        if hasattr(form, "getlist")
+        else (form.get("weekdays") or [])
+    )
+    weekdays: list[int] = []
+    for raw in raw_weekdays:
+        if str(raw).strip():
+            weekdays.append(int(raw))
+    data = ReminderBase(
+        title=str(form.get("title") or "").strip(),
+        notes=(str(form.get("notes") or "").strip() or None),
+        start_date=date.fromisoformat(str(form.get("start_date") or "")),
+        start_time=str(form.get("start_time") or ""),
+        recurrence=str(form.get("recurrence") or "once"),
+        weekdays=weekdays,
+        month_day=_opt_int(form.get("month_day")),
+        interval_days=_opt_int(form.get("interval_days")),
+        ends_on=_opt_date(form.get("ends_on")),
+        is_active=form.get("is_active") == "on",
+    )
+    zone = reminders.get_zone(tz_name)
+    local_start = datetime.combine(
+        data.start_date, time.fromisoformat(data.start_time), tzinfo=zone
+    )
+    local_next = reminders.initial_next(
+        local_start,
+        data.recurrence,
+        now=now_utc.astimezone(zone),
+        weekdays=data.weekdays,
+        month_day=data.month_day,
+        interval_days=data.interval_days,
+        ends_on=data.ends_on,
+        anchor_date=data.start_date,
+    )
+    if local_next is None:
+        if data.recurrence == "once" and allow_past_once:
+            return data, local_start.astimezone(UTC), None
+        if data.recurrence == "once":
+            raise ValueError("Разовое напоминание должно быть в будущем")
+        raise ValueError("Нет будущих срабатываний в указанном расписании")
+    return data, local_start.astimezone(UTC), local_next.astimezone(UTC)
+
+
+def _reminder_values(data: ReminderBase, start_at: datetime) -> dict:
+    """Map validated form data to model columns (``next_at`` handled by caller)."""
+    values = data.model_dump(exclude={"start_date", "start_time"})
+    values["weekdays"] = reminders.serialize_weekdays(data.weekdays)
+    values["start_at"] = start_at
+    return values
 
 
 def _payment_row(payment: Payment, names: dict[str, str], user_names: dict[int, str]) -> dict:
@@ -362,10 +472,28 @@ async def login_page(request: Request):
     return templates.TemplateResponse(request, "login.html", {})
 
 
+def _client_key(request: Request) -> str:
+    """Return a stable client identifier for rate limiting."""
+    return request.client.host if request.client is not None else "unknown"
+
+
+def _start_session(
+    response: RedirectResponse,
+    request: Request,
+    user: User,
+    secret: str,
+    ttl: int,
+) -> RedirectResponse:
+    """Attach a fresh session cookie and clear the pending-2FA cookie."""
+    token = create_session_cookie(secret, user.id, user.session_epoch, ttl)
+    _set_session_cookie(response, request, token, ttl)
+    clear_pending_2fa_cookie(response, request)
+    return response
+
+
 @router.post("/login")
 async def login_submit(request: Request, session: SessionDep):
-    ip = request.client.host if request.client is not None else "unknown"
-    if not login_limiter.allow(ip):
+    if not login_limiter.allow(_client_key(request)):
         raise HTTPException(
             status_code=429, detail="Слишком много попыток. Попробуйте позже"
         )
@@ -376,11 +504,78 @@ async def login_submit(request: Request, session: SessionDep):
     if user is None:
         return RedirectResponse(f"/login?error={quote('Неверный логин или пароль')}", status_code=303)
     secret = await get_session_secret(session)
+    if twofactor.enabled(user.id):
+        token = create_pending_2fa_cookie(secret, user.id)
+        response = RedirectResponse("/login/2fa", status_code=303)
+        set_pending_2fa_cookie(response, request, token)
+        return response
     ttl = await session_ttl_seconds(session)
-    token = create_session_cookie(secret, user.id, user.session_epoch, ttl)
     response = RedirectResponse("/", status_code=303)
-    _set_session_cookie(response, request, token, ttl)
-    return response
+    return _start_session(response, request, user, secret, ttl)
+
+
+@router.get("/login/2fa")
+async def login_2fa_page(request: Request, session: SessionDep):
+    """Render the second login step, or finish login if 2FA was turned off."""
+    secret = await get_session_secret(session)
+    token = request.cookies.get(PENDING_2FA_COOKIE)
+    user_id = verify_pending_2fa_cookie(token, secret)
+    if user_id is None:
+        return RedirectResponse(
+            f"/login?error={quote('Сессия входа истекла. Войдите снова')}",
+            status_code=303,
+        )
+    user = await session.get(User, user_id)
+    if user is None or not user.is_active:
+        response = RedirectResponse(
+            f"/login?error={quote('Сессия входа истекла. Войдите снова')}",
+            status_code=303,
+        )
+        clear_pending_2fa_cookie(response, request)
+        return response
+    if not twofactor.enabled(user.id):
+        ttl = await session_ttl_seconds(session)
+        response = RedirectResponse("/", status_code=303)
+        return _start_session(response, request, user, secret, ttl)
+    return templates.TemplateResponse(
+        request,
+        "login_2fa.html",
+        {"error": request.query_params.get("error")},
+    )
+
+
+@router.post("/login/2fa")
+async def login_2fa_submit(request: Request, session: SessionDep):
+    """Verify the TOTP code and issue the real session cookie."""
+    secret = await get_session_secret(session)
+    token = request.cookies.get(PENDING_2FA_COOKIE)
+    user_id = verify_pending_2fa_cookie(token, secret)
+    if user_id is None:
+        return RedirectResponse(
+            f"/login?error={quote('Сессия входа истекла. Войдите снова')}",
+            status_code=303,
+        )
+    if not totp_limiter.allow(f"{_client_key(request)}:{user_id}"):
+        raise HTTPException(
+            status_code=429, detail="Слишком много попыток. Попробуйте позже"
+        )
+    form = await request.form()
+    code = str(form.get("code") or "").strip()
+    user = await session.get(User, user_id)
+    if user is None or not user.is_active:
+        response = RedirectResponse(
+            f"/login?error={quote('Сессия входа истекла. Войдите снова')}",
+            status_code=303,
+        )
+        clear_pending_2fa_cookie(response, request)
+        return response
+    if twofactor.enabled(user.id) and not twofactor.verify(user.id, code):
+        return RedirectResponse(
+            f"/login/2fa?error={quote('Неверный код')}", status_code=303
+        )
+    ttl = await session_ttl_seconds(session)
+    response = RedirectResponse("/", status_code=303)
+    return _start_session(response, request, user, secret, ttl)
 
 
 @router.get("/register")
@@ -434,9 +629,10 @@ async def register_submit(request: Request, session: SessionDep):
 
 
 @router.post("/logout", dependencies=[Depends(get_current_user)])
-async def logout():
+async def logout(request: Request):
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
+    clear_pending_2fa_cookie(response, request)
     return response
 
 
@@ -471,6 +667,33 @@ async def dashboard(request: Request, session: SessionDep):
             .limit(5)
         )
     ).all()
+    now = datetime.now(UTC)
+    tz_name = await settings_svc.tz(session)
+    reminders_upcoming = [
+        _reminder_row(reminder, tz_name)
+        for reminder in await reminders.upcoming(session, user.id, now, limit=5)
+    ]
+    week_totals: list[tuple[date, int]] = []
+    for offset in range(7):
+        day = today + timedelta(days=offset)
+        total = sum(
+            entry["amount_rub"]
+            for entry in (digest["due_today"] + digest["due_soon"])
+            if entry["next_due"] == day
+        )
+        week_totals.append((day, total))
+    max_total = max((total for _, total in week_totals), default=0)
+    week_load = [
+        {
+            "date": day,
+            "label": reminders.WEEKDAY_LABELS[day.weekday()],
+            "day": day.day,
+            "total": total,
+            "is_today": index == 0,
+            "height": round(total * 100 / max_total) if max_total else 0,
+        }
+        for index, (day, total) in enumerate(week_totals)
+    ]
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -485,6 +708,8 @@ async def dashboard(request: Request, session: SessionDep):
                 {"name": e.title, "amount": fmt_money(e.amount_rub), "paid_date": e.paid_date.strftime("%d.%m.%Y"), "category": e.category or "—"}
                 for e in recent_expenses
             ],
+            "reminders_upcoming": reminders_upcoming,
+            "week_load": week_load,
         },
     )
 
@@ -1035,6 +1260,239 @@ async def delete_expense_image(
     )
 
 
+def _reminder_defaults() -> dict:
+    return {
+        "title": "",
+        "notes": "",
+        "start_date": "",
+        "start_time": "09:00",
+        "recurrence": "once",
+        "weekdays": [],
+        "month_day": "",
+        "interval_days": "",
+        "ends_on": "",
+        "is_active": True,
+    }
+
+
+@router.get("/reminders", dependencies=[Depends(get_current_user)])
+async def list_reminders(request: Request, session: SessionDep):
+    tz_name = await settings_svc.tz(session)
+    rows = (
+        await session.scalars(
+            select(Reminder)
+            .where(Reminder.owner_id == request.state.user.id)
+            .order_by(Reminder.is_active.desc(), Reminder.next_at)
+        )
+    ).all()
+    return templates.TemplateResponse(
+        request,
+        "reminders.html",
+        {
+            "rows": [_reminder_row(reminder, tz_name) for reminder in rows],
+            "active_count": sum(1 for reminder in rows if reminder.is_active),
+            "paused_count": sum(1 for reminder in rows if not reminder.is_active),
+        },
+    )
+
+
+@router.get("/reminders/new", dependencies=[Depends(get_current_user)])
+async def new_reminder(request: Request, session: SessionDep):
+    today = await _today(session)
+    defaults = _reminder_defaults()
+    defaults["start_date"] = today.isoformat()
+    return templates.TemplateResponse(
+        request,
+        "reminder_form.html",
+        {
+            "title": "Новое напоминание",
+            "action": "/reminders",
+            "reminder": defaults,
+            "recurrence_labels": reminders.RECURRENCE_LABELS,
+            "weekday_labels": reminders.WEEKDAY_LABELS,
+        },
+    )
+
+
+@router.get("/reminders/{reminder_id}/edit", dependencies=[Depends(get_current_user)])
+async def edit_reminder(request: Request, reminder_id: int, session: SessionDep):
+    reminder = await session.scalar(
+        select(Reminder).where(
+            Reminder.id == reminder_id, Reminder.owner_id == request.state.user.id
+        )
+    )
+    if reminder is None:
+        raise HTTPException(status_code=404)
+    tz_name = await settings_svc.tz(session)
+    local_start = reminders.to_local(reminder.start_at, tz_name)
+    values = {
+        "id": reminder.id,
+        "title": reminder.title,
+        "notes": reminder.notes or "",
+        "start_date": local_start.date().isoformat(),
+        "start_time": local_start.strftime("%H:%M"),
+        "recurrence": reminder.recurrence,
+        "weekdays": reminders.parse_weekdays(reminder.weekdays),
+        "month_day": reminder.month_day if reminder.month_day is not None else "",
+        "interval_days": (
+            reminder.interval_days if reminder.interval_days is not None else ""
+        ),
+        "ends_on": reminder.ends_on.isoformat() if reminder.ends_on else "",
+        "is_active": reminder.is_active,
+    }
+    return templates.TemplateResponse(
+        request,
+        "reminder_form.html",
+        {
+            "title": f"Напоминание — {reminder.title}",
+            "action": f"/reminders/{reminder_id}",
+            "reminder": values,
+            "recurrence_labels": reminders.RECURRENCE_LABELS,
+            "weekday_labels": reminders.WEEKDAY_LABELS,
+        },
+    )
+
+
+@router.post("/reminders", dependencies=[Depends(get_current_user)])
+async def create_reminder(request: Request, session: SessionDep):
+    form = await request.form()
+    tz_name = await settings_svc.tz(session)
+    now = datetime.now(UTC)
+    try:
+        data, start_at, next_at = _parse_reminder(form, tz_name, now)
+        reminder = Reminder(
+            **_reminder_values(data, start_at),
+            next_at=next_at,
+            owner_id=request.state.user.id,
+        )
+        session.add(reminder)
+        await session.commit()
+    except (ValueError, IntegrityError) as exc:
+        await session.rollback()
+        return RedirectResponse(
+            f"/reminders/new?error={quote(str(exc))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/reminders?msg={quote('Напоминание добавлено')}", status_code=303
+    )
+
+
+@router.post("/reminders/{reminder_id}", dependencies=[Depends(get_current_user)])
+async def update_reminder(request: Request, reminder_id: int, session: SessionDep):
+    reminder = await session.scalar(
+        select(Reminder).where(
+            Reminder.id == reminder_id, Reminder.owner_id == request.state.user.id
+        )
+    )
+    if reminder is None:
+        raise HTTPException(status_code=404)
+    form = await request.form()
+    tz_name = await settings_svc.tz(session)
+    now = datetime.now(UTC)
+    try:
+        data, start_at, next_at = _parse_reminder(
+            form, tz_name, now, allow_past_once=True
+        )
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/reminders/{reminder_id}/edit?error={quote(str(exc))}", status_code=303
+        )
+    was_active = reminder.is_active
+    schedule_changed = (
+        reminders.ensure_utc(reminder.start_at) != start_at
+        or reminder.recurrence != data.recurrence
+        or reminders.parse_weekdays(reminder.weekdays) != data.weekdays
+        or reminder.month_day != data.month_day
+        or reminder.interval_days != data.interval_days
+        or reminder.ends_on != data.ends_on
+    )
+    if schedule_changed and next_at is None:
+        return RedirectResponse(
+            f"/reminders/{reminder_id}/edit?error="
+            f"{quote('Нет будущих срабатываний в указанном расписании')}",
+            status_code=303,
+        )
+    for key, value in _reminder_values(data, start_at).items():
+        setattr(reminder, key, value)
+    if schedule_changed:
+        reminder.next_at = next_at
+    elif data.is_active and not was_active:
+        if next_at is None:
+            reminder.is_active = False
+            await session.commit()
+            return RedirectResponse(
+                f"/reminders?msg={quote('Напоминание завершено')}", status_code=303
+            )
+        if reminder.next_at is None or reminders.ensure_utc(reminder.next_at) <= now:
+            reminder.next_at = next_at
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        return RedirectResponse(
+            f"/reminders/{reminder_id}/edit?error={quote(str(exc))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/reminders?msg={quote('Напоминание обновлено')}", status_code=303
+    )
+
+
+@router.post(
+    "/reminders/{reminder_id}/delete", dependencies=[Depends(get_current_user)]
+)
+async def delete_reminder(request: Request, reminder_id: int, session: SessionDep):
+    reminder = await session.scalar(
+        select(Reminder).where(
+            Reminder.id == reminder_id, Reminder.owner_id == request.state.user.id
+        )
+    )
+    if reminder is None:
+        raise HTTPException(status_code=404)
+    await session.delete(reminder)
+    await session.commit()
+    return RedirectResponse(
+        f"/reminders?msg={quote('Напоминание удалено')}", status_code=303
+    )
+
+
+@router.post(
+    "/reminders/{reminder_id}/toggle", dependencies=[Depends(get_current_user)]
+)
+async def toggle_reminder(request: Request, reminder_id: int, session: SessionDep):
+    reminder = await session.scalar(
+        select(Reminder).where(
+            Reminder.id == reminder_id, Reminder.owner_id == request.state.user.id
+        )
+    )
+    if reminder is None:
+        raise HTTPException(status_code=404)
+    reminder.is_active = not reminder.is_active
+    msg = "Напоминание включено" if reminder.is_active else "Напоминание остановлено"
+    if reminder.is_active:
+        now = datetime.now(UTC)
+        tz_name = await settings_svc.tz(session)
+        if reminder.next_at is None or reminders.ensure_utc(reminder.next_at) <= now:
+            zone = reminders.get_zone(tz_name)
+            local_start = reminders.to_local(reminder.start_at, tz_name)
+            next_at = reminders.initial_next(
+                local_start,
+                reminder.recurrence,
+                now=now.astimezone(zone),
+                weekdays=reminders.parse_weekdays(reminder.weekdays),
+                month_day=reminder.month_day,
+                interval_days=reminder.interval_days,
+                ends_on=reminder.ends_on,
+                anchor_date=local_start.date(),
+            )
+            if next_at is None:
+                reminder.is_active = False
+                msg = "Напоминание завершено"
+            else:
+                reminder.next_at = next_at.astimezone(UTC)
+    await session.commit()
+    return RedirectResponse(f"/reminders?msg={quote(msg)}", status_code=303)
+
+
 @router.get("/payments", dependencies=[Depends(get_current_user)])
 async def payments_page(request: Request, session: SessionDep):
     user = request.state.user
@@ -1091,7 +1549,106 @@ async def settings_page(request: Request, session: SessionDep):
             "bot_status": bot_status,
             "proxy": proxy,
             "telegram": telegram,
+            "twofactor": {"enabled": twofactor.enabled(user.id)},
         },
+    )
+
+
+@router.get("/settings/2fa", dependencies=[Depends(get_current_user)])
+async def twofactor_page(request: Request):
+    """Show the 2FA status or the pending setup with its QR code."""
+    user = request.state.user
+    if twofactor.enabled(user.id):
+        return templates.TemplateResponse(
+            request,
+            "twofactor_setup.html",
+            {"enabled": True, "qr_url": None, "secret": None, "uri": None},
+        )
+    setup = twofactor.pending_setup(user.id)
+    if setup is None:
+        return RedirectResponse(
+            f"/settings?msg={quote('Сначала запустите включение 2FA')}",
+            status_code=303,
+        )
+    return templates.TemplateResponse(
+        request,
+        "twofactor_setup.html",
+        {
+            "enabled": False,
+            "qr_url": "/settings/2fa/qr",
+            "secret": setup.get("secret"),
+            "uri": setup.get("uri"),
+        },
+    )
+
+
+@router.post("/settings/2fa/setup", dependencies=[Depends(get_current_user)])
+async def twofactor_start_setup(request: Request):
+    """Create a pending TOTP secret for the current user."""
+    user = request.state.user
+    try:
+        twofactor.begin_setup(user)
+    except ValueError:
+        return RedirectResponse(
+            f"/settings/2fa?error={quote('Уже включена')}", status_code=303
+        )
+    return RedirectResponse("/settings/2fa", status_code=303)
+
+
+@router.post("/settings/2fa/enable", dependencies=[Depends(get_current_user)])
+async def twofactor_enable(request: Request, session: SessionDep):
+    """Confirm the first TOTP code and invalidate other sessions."""
+    user = request.state.user
+    form = await request.form()
+    code = str(form.get("code") or "").strip()
+    if not twofactor.confirm_setup(user.id, code):
+        return RedirectResponse(
+            f"/settings/2fa?error={quote('Неверный код')}", status_code=303
+        )
+    user.session_epoch += 1
+    await session.commit()
+    secret = await get_session_secret(session)
+    ttl = await session_ttl_seconds(session)
+    token = create_session_cookie(secret, user.id, user.session_epoch, ttl)
+    response = RedirectResponse(
+        f"/settings?msg={quote('2FA включена')}", status_code=303
+    )
+    _set_session_cookie(response, request, token, ttl)
+    return response
+
+
+@router.post("/settings/2fa/disable", dependencies=[Depends(get_current_user)])
+async def twofactor_disable(request: Request, session: SessionDep):
+    """Turn 2FA off with a valid code and invalidate other sessions."""
+    user = request.state.user
+    form = await request.form()
+    code = str(form.get("code") or "").strip()
+    if not twofactor.disable(user.id, code):
+        return RedirectResponse(
+            f"/settings?error={quote('Неверный код')}", status_code=303
+        )
+    user.session_epoch += 1
+    await session.commit()
+    secret = await get_session_secret(session)
+    ttl = await session_ttl_seconds(session)
+    token = create_session_cookie(secret, user.id, user.session_epoch, ttl)
+    response = RedirectResponse(
+        f"/settings?msg={quote('2FA выключена')}", status_code=303
+    )
+    _set_session_cookie(response, request, token, ttl)
+    return response
+
+
+@router.get("/settings/2fa/qr", dependencies=[Depends(get_current_user)])
+async def twofactor_qr(request: Request):
+    """Render the pending setup URI as a PNG QR code."""
+    setup = twofactor.pending_setup(request.state.user.id)
+    if not setup or not setup.get("uri"):
+        raise HTTPException(status_code=404)
+    return Response(
+        content=twofactor.qr_png(setup["uri"]),
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -1240,7 +1797,9 @@ async def change_password(request: Request, session: SessionDep):
 async def set_theme(request: Request, session: SessionDep):
     form = await request.form()
     theme = str(form.get("theme") or "")
-    if theme not in ("light", "dark"):
+    aliases = {"light": "ops", "dark": "signal"}
+    theme = aliases.get(theme, theme)
+    if theme not in THEMES:
         return JSONResponse({"ok": False}, status_code=400)
     user = request.state.user
     user.theme = theme
@@ -1294,6 +1853,18 @@ def _user_fields(user: User | None, is_create: bool) -> list[dict]:
             "readonly": True,
             "hint": "Привязку выполняет сам пользователь в Настройках",
         },
+        {
+            "name": "twofactor",
+            "label": "2FA",
+            "value": (
+                "Включена"
+                if user is not None and twofactor.enabled(user.id)
+                else "Выключена"
+            ),
+            "type": "text",
+            "readonly": True,
+            "hint": "Пользователь управляет сам; админ может сбросить",
+        },
     ]
 
 
@@ -1318,6 +1889,7 @@ async def users_page(request: Request, session: SessionDep):
             "role": "Администратор" if user.role == "admin" else "Пользователь",
             "is_active": _bool_mark(user.is_active),
             "telegram": _telegram_status(user),
+            "totp": "Включена" if twofactor.enabled(user.id) else "Выключена",
             "created_at": user.created_at.strftime("%d.%m.%Y") if user.created_at else "—",
         }
         for user in users
@@ -1363,6 +1935,28 @@ async def create_user(request: Request, session: SessionDep):
             status_code=303,
         )
     return RedirectResponse(f"/users?msg={quote('Пользователь создан')}", status_code=303)
+
+
+@router.post("/users/{user_id}/2fa/reset", dependencies=[Depends(require_admin)])
+async def reset_user_twofactor(request: Request, session: SessionDep, user_id: int):
+    """Admin recovery: remove a user's TOTP secret and invalidate their sessions."""
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404)
+    current = request.state.user
+    is_self = user.id == current.id
+    twofactor.reset(user.id)
+    user.session_epoch += 1
+    await session.commit()
+    response = RedirectResponse(
+        f"/users?msg={quote('2FA сброшена')}", status_code=303
+    )
+    if is_self:
+        secret = await get_session_secret(session)
+        ttl = await session_ttl_seconds(session)
+        token = create_session_cookie(secret, user.id, user.session_epoch, ttl)
+        _set_session_cookie(response, request, token, ttl)
+    return response
 
 
 @router.get("/users/{user_id}/edit", dependencies=[Depends(require_admin)])
@@ -1458,6 +2052,7 @@ async def delete_user(request: Request, session: SessionDep, user_id: int):
     await session.execute(
         update(BotSubscriber).where(BotSubscriber.user_id == user.id).values(user_id=None)
     )
+    twofactor.reset(user.id)
     await session.delete(user)
     await session.commit()
     return RedirectResponse(f"/users?msg={quote('Пользователь удалён')}", status_code=303)

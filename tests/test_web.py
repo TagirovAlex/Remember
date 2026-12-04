@@ -351,8 +351,8 @@ async def test_settings_page_shows_bot_running_connected(client, monkeypatch):
     )
     response = await client.get("/settings")
     assert response.status_code == 200
-    assert "✅ Запущен" in response.text
-    assert "✅ Online — @reminder_bot (Reminder)" in response.text
+    assert "Запущен" in response.text
+    assert "Online — @reminder_bot (Reminder)" in response.text
 
 
 async def test_settings_page_shows_bot_error(client, monkeypatch):

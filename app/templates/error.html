@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% block title %}Ошибка {{ code }} — Remember{% endblock %}
 {% block content %}
-<div class="error-wrap">
-  <div class="error-code">{{ code }}</div>
+<div class="error-page">
+  <p class="error-code">{{ code }}</p>
+  <h1>{{ 'Страница не найдена' if code == 404 else 'Ошибка' }}</h1>
   <p class="error-message">{{ message }}</p>
   <a class="btn" href="/">На главную</a>
 </div>

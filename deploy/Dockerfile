@@ -8,6 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY pyproject.toml README.md ./
 COPY app ./app
+COPY tools ./tools
 
 RUN pip install --no-cache-dir . && \
     useradd --create-home --comment "Remember app user" remember && \

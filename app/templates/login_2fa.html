@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Подтверждение входа — Remember{% endblock %}
+{% block content %}
+<div class="auth-card">
+  <h1>Подтверждение входа</h1>
+  <p class="auth-sub">Введите 6-значный код из приложения-аутентификатора</p>
+  {{ helpers.flashes(request) }}
+  <form method="post" action="/login/2fa">
+    <div class="field">
+      <label class="field-label" for="code">Код подтверждения</label>
+      <input type="text" id="code" name="code" inputmode="numeric"
+             autocomplete="one-time-code" maxlength="6" pattern="[0-9]*"
+             required autofocus>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Подтвердить</button>
+    </div>
+  </form>
+  <p class="auth-links"><a href="/login">Назад ко входу</a></p>
+</div>
+{% endblock %}

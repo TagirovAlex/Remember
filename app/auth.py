@@ -3,19 +3,28 @@ import secrets
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db import get_session
 from app.models import Setting, User
-from app.security import hash_password, sign_session, verify_password, verify_session
+from app.security import (
+    hash_password,
+    sign_pending_2fa,
+    sign_session,
+    verify_password,
+    verify_pending_2fa,
+    verify_session,
+)
 from app.services import settings as settings_svc
 
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE = "remember_sid"
+PENDING_2FA_COOKIE = "remember_2fa"
+PENDING_2FA_TTL_SECONDS = 300
 SESSION_SECRET_KEY = "auth_session_secret"
 DEFAULT_SESSION_TTL_DAYS = 1
 _LOGIN_PATH = "/login"
@@ -74,6 +83,49 @@ def create_session_cookie(
     )
 
 
+def cookie_secure(request: Request) -> bool:
+    """Whether cookies should carry the ``secure`` flag for this request."""
+    return (
+        request.headers.get("x-forwarded-proto", "") == "https"
+        or request.url.scheme == "https"
+    )
+
+
+def create_pending_2fa_cookie(session_secret: str, user_id: int) -> str:
+    """Build a short-lived signed token for the second login step."""
+    return sign_pending_2fa(user_id, session_secret, PENDING_2FA_TTL_SECONDS)
+
+
+def verify_pending_2fa_cookie(token: str | None, session_secret: str) -> int | None:
+    """Return the pending-2FA user id, or None when the token is invalid."""
+    return verify_pending_2fa(token, session_secret, PENDING_2FA_TTL_SECONDS)
+
+
+def set_pending_2fa_cookie(
+    response: Response, request: Request, token: str
+) -> None:
+    """Attach the pending-2FA cookie to a response."""
+    response.set_cookie(
+        PENDING_2FA_COOKIE,
+        token,
+        max_age=PENDING_2FA_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=cookie_secure(request),
+    )
+
+
+def clear_pending_2fa_cookie(response: Response, request: Request) -> None:
+    """Remove the pending-2FA cookie from the client."""
+    response.delete_cookie(
+        PENDING_2FA_COOKIE,
+        path="/",
+        secure=cookie_secure(request),
+        httponly=True,
+        samesite="lax",
+    )
+
+
 async def authenticate_user(
     session: AsyncSession, username: str, password: str
 ) -> User | None:
@@ -98,6 +150,9 @@ async def get_current_user(request: Request, session: SessionDep) -> User:
     max_age = await session_ttl_seconds(session)
     payload = verify_session(token, secret, max_age)
     user: User | None = None
+    if payload and payload.get("scope") == "2fa":
+        # A pending second-factor token must never authenticate a request.
+        payload = None
     if payload and payload.get("sub") is not None:
         try:
             user_id = int(payload["sub"])

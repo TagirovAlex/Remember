@@ -7,17 +7,24 @@ Callback formats (compact, <=64 bytes):
     exp_cat:{category}              — choose an expense category in /addexpense FSM
     tg_confirm:{user_id}            — confirm a Telegram binding
     tg_cancel:{user_id}             — reject a Telegram binding
-    menu:{action}                   — main menu navigation (main/subs/servers/pay/add/dash)
+    menu:{action}                   — main menu navigation
+                                      (main/subs/servers/reminders/pay/add/add_reminder/dash)
     menu:pay_kind:{target_type}     — choose what to pay in the menu
     menu:add_kind:{target_type}     -- choose what to add in /add FSM
     view:{action}:{id}                 -- view card actions
     confirm_amount_ok:{type}:{id}      -- confirm payment original amount
     change_amount:{type}:{id}          -- change payment amount FSM trigger
     amount_note:{type}:{id}            -- payment note FSM step
+    rem:{id}                        — open a reminder card
+    ract:{action}:{id}              — reminder action (toggle/shift/delete/delete_yes)
+    rec:{recurrence}                — choose a reminder recurrence
+    rwd:{0..6} / rwd:done           — toggle a weekday / finish weekday selection
 """
 
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+from app.services.reminders import RECURRENCE_LABELS, WEEKDAY_LABELS
 
 PAY_PREFIX = "pay"
 ADD_PREFIX = "add"
@@ -26,8 +33,24 @@ EXP_CAT_PREFIX = "exp_cat"
 TG_CONFIRM_PREFIX = "tg_confirm"
 TG_CANCEL_PREFIX = "tg_cancel"
 MENU_PREFIX = "menu"
+REMINDER_PREFIX = "rem"
+REMINDER_ACTION_PREFIX = "ract"
+REMINDER_RECUR_PREFIX = "rec"
+REMINDER_WEEKDAY_PREFIX = "rwd"
 
-MENU_ACTIONS = ("main", "subs", "servers", "pay", "add", "dash")
+MENU_ACTIONS = (
+    "main",
+    "subs",
+    "servers",
+    "reminders",
+    "pay",
+    "add",
+    "add_reminder",
+    "dash",
+)
+
+VALID_REMINDER_ACTIONS = ("toggle", "shift", "delete", "delete_yes")
+VALID_RECURRENCES = ("once", "daily", "weekly", "monthly", "yearly", "interval")
 
 MENU_BACK_TEXT = "🏠 Меню"
 
@@ -264,10 +287,11 @@ def parse_menu_add_kind_callback(data: str | None) -> str | None:
 
 
 def main_menu_keyboard() -> InlineKeyboardMarkup:
-    """Main menu: lists, payments, add and the dashboard."""
+    """Main menu: lists, reminders, payments, add and the dashboard."""
     builder = InlineKeyboardBuilder()
     builder.button(text="📋 Подписки", callback_data=menu_callback("subs"))
     builder.button(text="🖥 Серверы", callback_data=menu_callback("servers"))
+    builder.button(text="🔔 Напоминания", callback_data=menu_callback("reminders"))
     builder.button(text="💳 Внести оплату", callback_data=menu_callback("pay"))
     builder.button(text="➕ Добавить", callback_data=menu_callback("add"))
     builder.button(text="📊 Дашборд", callback_data=menu_callback("dash"))
@@ -316,6 +340,169 @@ def menu_digest_keyboard(digest: dict) -> InlineKeyboardMarkup:
     """Digest «Оплачено ✓» buttons plus a back-to-menu button."""
     entries = [*digest["due_today"], *digest["due_soon"], *digest["overdue"]]
     return menu_entries_keyboard(entries)
+
+
+def _positive_id(raw: str) -> int | None:
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def reminder_callback(reminder_id: int) -> str:
+    """Build callback_data for opening a reminder card, e.g. rem:5."""
+    return f"{REMINDER_PREFIX}:{reminder_id}"
+
+
+def parse_reminder_callback(data: str | None) -> int | None:
+    """Parse rem:{id}; return None for invalid payloads."""
+    if not data or not data.startswith(f"{REMINDER_PREFIX}:"):
+        return None
+    return _positive_id(data.split(":", 1)[1])
+
+
+def reminder_action_callback(action: str, reminder_id: int) -> str:
+    """Build callback_data for a reminder action, e.g. ract:toggle:5."""
+    if action not in VALID_REMINDER_ACTIONS:
+        raise ValueError(f"unknown reminder action: {action}")
+    return f"{REMINDER_ACTION_PREFIX}:{action}:{reminder_id}"
+
+
+def parse_reminder_action(data: str | None) -> tuple[str, int] | None:
+    """Parse ract:{action}:{id}; return None for invalid payloads."""
+    if not data or not data.startswith(f"{REMINDER_ACTION_PREFIX}:"):
+        return None
+    parts = data.split(":")
+    if len(parts) != 3:
+        return None
+    action, raw_id = parts[1], parts[2]
+    if action not in VALID_REMINDER_ACTIONS:
+        return None
+    reminder_id = _positive_id(raw_id)
+    if reminder_id is None:
+        return None
+    return action, reminder_id
+
+
+def recurrence_callback(recurrence: str) -> str:
+    """Build callback_data for choosing a recurrence, e.g. rec:weekly."""
+    if recurrence not in VALID_RECURRENCES:
+        raise ValueError(f"unknown recurrence: {recurrence}")
+    return f"{REMINDER_RECUR_PREFIX}:{recurrence}"
+
+
+def parse_recurrence_callback(data: str | None) -> str | None:
+    """Parse rec:{recurrence}; return None for invalid payloads."""
+    if not data or not data.startswith(f"{REMINDER_RECUR_PREFIX}:"):
+        return None
+    recurrence = data.split(":", 1)[1]
+    return recurrence if recurrence in VALID_RECURRENCES else None
+
+
+def weekday_callback(day: int) -> str:
+    """Build callback_data for toggling a weekday (0=Mon..6=Sun)."""
+    if not 0 <= day <= 6:
+        raise ValueError(f"unknown weekday: {day}")
+    return f"{REMINDER_WEEKDAY_PREFIX}:{day}"
+
+
+def weekday_done_callback() -> str:
+    """Build callback_data for finishing weekday selection."""
+    return f"{REMINDER_WEEKDAY_PREFIX}:done"
+
+
+def parse_weekday_callback(data: str | None) -> int | str | None:
+    """Parse rwd:{0..6} or rwd:done; return None for invalid payloads."""
+    if not data or not data.startswith(f"{REMINDER_WEEKDAY_PREFIX}:"):
+        return None
+    raw = data.split(":", 1)[1]
+    if raw == "done":
+        return "done"
+    try:
+        day = int(raw)
+    except ValueError:
+        return None
+    return day if 0 <= day <= 6 else None
+
+
+def reminders_keyboard(reminders: list, tz_name: str) -> InlineKeyboardMarkup:
+    """One button per reminder plus «new reminder» and «menu» actions."""
+    builder = InlineKeyboardBuilder()
+    for i, reminder in enumerate(reminders, 1):
+        builder.button(
+            text=f"🔔 {i}. {reminder.title}",
+            callback_data=reminder_callback(reminder.id),
+        )
+    builder.button(
+        text="➕ Новое напоминание", callback_data=menu_callback("add_reminder")
+    )
+    builder.button(text=MENU_BACK_TEXT, callback_data=menu_callback("main"))
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def reminder_card_keyboard(reminder) -> InlineKeyboardMarkup:
+    """Action buttons for a reminder card: toggle, shift, delete and menu."""
+    builder = InlineKeyboardBuilder()
+    if reminder.is_active:
+        toggle_text = "⏸ Пауза"
+    else:
+        toggle_text = "▶ Включить"
+    builder.button(
+        text=toggle_text,
+        callback_data=reminder_action_callback("toggle", reminder.id),
+    )
+    builder.button(
+        text="⏱ Перенести",
+        callback_data=reminder_action_callback("shift", reminder.id),
+    )
+    builder.button(
+        text="🗑 Удалить",
+        callback_data=reminder_action_callback("delete", reminder.id),
+    )
+    builder.button(text=MENU_BACK_TEXT, callback_data=menu_callback("main"))
+    builder.adjust(2, 1, 1)
+    return builder.as_markup()
+
+
+def reminder_delete_keyboard(reminder_id: int) -> InlineKeyboardMarkup:
+    """Confirmation keyboard for deleting a reminder."""
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="Да, удалить",
+        callback_data=reminder_action_callback("delete_yes", reminder_id),
+    )
+    builder.button(
+        text="Нет, назад", callback_data=reminder_callback(reminder_id)
+    )
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def recurrence_keyboard() -> InlineKeyboardMarkup:
+    """Keyboard for choosing how a reminder repeats."""
+    builder = InlineKeyboardBuilder()
+    for recurrence in VALID_RECURRENCES:
+        builder.button(
+            text=RECURRENCE_LABELS[recurrence],
+            callback_data=recurrence_callback(recurrence),
+        )
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def weekday_keyboard(selected: set[int]) -> InlineKeyboardMarkup:
+    """Weekday toggle keyboard with a «done» and a «cancel» row."""
+    builder = InlineKeyboardBuilder()
+    for day, label in enumerate(WEEKDAY_LABELS):
+        mark = " ✓" if day in selected else ""
+        builder.button(text=f"{label}{mark}", callback_data=weekday_callback(day))
+    builder.button(text="Готово", callback_data=weekday_done_callback())
+    builder.button(text="Отмена", callback_data=menu_callback("reminders"))
+    builder.adjust(3, 2, 2, 2)
+    return builder.as_markup()
+
 
 VIEW_PREFIX = "view"
 CONFIRM_AMT_PREFIX = "confirm_amount_ok"

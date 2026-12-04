@@ -1,32 +1,48 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% block title %}{{ title }} — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>{{ title }}</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Система</p>
+    <h1>{{ title }}</h1>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--secondary" href="/users">{{ helpers.icon('arrow-left', 16) }}К списку</a>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
-<form method="post" action="{{ action }}" class="form-card">
-  {% for field in fields %}
-    {% if field.type == 'checkbox' %}
-      <label class="checkbox-row">
+<form method="post" action="{{ action }}" class="form-panel">
+  <div class="form-grid">
+    {% for field in fields %}
+      {% if field.type == 'checkbox' %}
+      <label class="check field--full">
         <input type="checkbox" name="{{ field.name }}" {% if field.value %}checked{% endif %}>
         {{ field.label }}
       </label>
-    {% elif field.type == 'select' %}
-      <label for="{{ field.name }}">{{ field.label }}</label>
-      <select id="{{ field.name }}" name="{{ field.name }}">
-        {% for value, caption in field.options %}
-          <option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ caption }}</option>
-        {% endfor %}
-      </select>
-    {% else %}
-      <label for="{{ field.name }}">{{ field.label }}</label>
-      <input type="{{ field.type }}" id="{{ field.name }}" name="{{ field.name }}"
-             value="{{ field.value }}" {% if field.required %}required{% endif %}
-             {% if field.readonly %}readonly{% endif %}>
-      {% if field.hint %}<small class="field-hint">{{ field.hint }}</small>{% endif %}
-    {% endif %}
-  {% endfor %}
-  <button class="btn" type="submit">Сохранить</button>
+      {% elif field.type == 'select' %}
+      <div class="field">
+        <label class="field-label" for="{{ field.name }}">{{ field.label }}</label>
+        <select id="{{ field.name }}" name="{{ field.name }}">
+          {% for value, caption in field.options %}
+            <option value="{{ value }}" {% if field.value == value %}selected{% endif %}>{{ caption }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% else %}
+      <div class="field">
+        <label class="field-label" for="{{ field.name }}">{{ field.label }}</label>
+        <input type="{{ field.type }}" id="{{ field.name }}" name="{{ field.name }}"
+               value="{{ field.value }}" {% if field.required %}required{% endif %}
+               {% if field.readonly %}readonly{% endif %}>
+        {% if field.hint %}<span class="field-hint">{{ field.hint }}</span>{% endif %}
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit">Сохранить</button>
+    <a class="btn btn--secondary" href="/users">Назад</a>
+  </div>
 </form>
 {% endblock %}

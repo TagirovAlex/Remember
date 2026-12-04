@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}{{ title }} — Remember{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Учёт</p>
+    <h1>{{ title }}</h1>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--secondary" href="/reminders">{{ helpers.icon('arrow-left', 16) }}К списку</a>
+  </div>
+</div>
+{{ helpers.flashes(request) }}
+
+<form method="post" action="{{ action }}" class="form-panel" data-recurrence-form>
+  <div class="form-section">
+    <p class="form-section-title">Содержание</p>
+    <div class="form-grid">
+      <div class="field field--full">
+        <label class="field-label" for="title">Название</label>
+        <input type="text" id="title" name="title" value="{{ reminder.title }}" required>
+      </div>
+      <div class="field field--full">
+        <label class="field-label" for="notes">Заметки</label>
+        <textarea id="notes" name="notes" rows="3">{{ reminder.notes }}</textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <p class="form-section-title">Когда</p>
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="start_date">Дата первого срабатывания</label>
+        <input type="date" id="start_date" name="start_date" value="{{ reminder.start_date }}" required>
+      </div>
+      <div class="field">
+        <label class="field-label" for="start_time">Время</label>
+        <input type="time" id="start_time" name="start_time" value="{{ reminder.start_time }}" required>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <p class="form-section-title">Повторение</p>
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="recurrence">Расписание</label>
+        <select id="recurrence" name="recurrence" data-recurrence-select>
+          {% for value, caption in recurrence_labels.items() %}
+            <option value="{{ value }}" {% if reminder.recurrence == value %}selected{% endif %}>{{ caption }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field field--full" data-recurrence-group="weekly">
+        <span class="field-label">Дни недели</span>
+        <div class="chip-group">
+          {% for caption in weekday_labels %}
+            {% set value = loop.index0 %}
+            <label class="chip">
+              <input type="checkbox" name="weekdays" value="{{ value }}"
+                     {% if value in reminder.weekdays %}checked{% endif %}>
+              <span>{{ caption }}</span>
+            </label>
+          {% endfor %}
+        </div>
+        <span class="field-hint">Отметьте один или несколько дней</span>
+      </div>
+
+      <div class="field" data-recurrence-group="monthly">
+        <label class="field-label" for="month_day">День месяца</label>
+        <input type="number" id="month_day" name="month_day" min="1" max="31" value="{{ reminder.month_day }}">
+        <span class="field-hint">Для ежемесячного повтора</span>
+      </div>
+
+      <div class="field" data-recurrence-group="interval">
+        <label class="field-label" for="interval_days">Интервал, дней</label>
+        <input type="number" id="interval_days" name="interval_days" min="1" max="365" value="{{ reminder.interval_days }}">
+        <span class="field-hint">Для повтора с произвольным шагом</span>
+      </div>
+
+      <div class="field" data-recurrence-group="series">
+        <label class="field-label" for="ends_on">Последняя дата повторения</label>
+        <input type="date" id="ends_on" name="ends_on" value="{{ reminder.ends_on }}">
+        <span class="field-hint">Необязательно — пустое поле без окончания</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <p class="form-section-title">Состояние</p>
+    <label class="check">
+      <input type="checkbox" name="is_active" {% if reminder.is_active %}checked{% endif %}>
+      Напоминание включено
+    </label>
+  </div>
+
+  <div class="form-actions">
+    <button class="btn" type="submit">Сохранить</button>
+    <a class="btn btn--secondary" href="/reminders">Назад</a>
+  </div>
+</form>
+{% endblock %}

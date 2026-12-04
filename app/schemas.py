@@ -1,11 +1,21 @@
+import re
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Period = Literal["monthly", "quarterly", "yearly"]
 Role = Literal["admin", "user"]
-Theme = Literal["light", "dark"]
+Theme = Literal["ops", "paper", "signal"]
+THEMES: tuple[str, ...] = ("ops", "paper", "signal")
+THEME_LABELS: dict[str, str] = {
+    "ops": "Ops-журнал",
+    "paper": "Тихая бумага",
+    "signal": "Приборная панель",
+}
+
+_TIME_RE = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+_RECURRENCES = ("once", "daily", "weekly", "monthly", "yearly", "interval")
 
 
 def _positive(v: int | None) -> int | None:
@@ -87,3 +97,78 @@ class OneTimeExpenseBase(BaseModel):
     notes: str | None = None
 
     _amount = field_validator("amount_rub")(_positive)
+
+
+class ReminderBase(BaseModel):
+    """Validated reminder form data (``start_at`` is built by the caller)."""
+
+    title: str = Field(min_length=1, max_length=200)
+    notes: str | None = None
+    start_date: date
+    start_time: str
+    recurrence: Literal[
+        "once", "daily", "weekly", "monthly", "yearly", "interval"
+    ] = "once"
+    weekdays: list[int] = Field(default_factory=list)
+    month_day: int | None = None
+    interval_days: int | None = None
+    ends_on: date | None = None
+    is_active: bool = True
+
+    @field_validator("start_time")
+    @classmethod
+    def _check_start_time(cls, value: str) -> str:
+        if not _TIME_RE.fullmatch(value):
+            raise ValueError("start_time must be in HH:MM 24h format")
+        return value
+
+    @field_validator("weekdays")
+    @classmethod
+    def _normalize_weekdays(cls, value: list[int]) -> list[int]:
+        days: set[int] = set()
+        for raw in value:
+            day = int(raw)
+            if day < 0 or day > 6:
+                raise ValueError("weekdays must be between 0 and 6")
+            days.add(day)
+        return sorted(days)
+
+    @field_validator("month_day")
+    @classmethod
+    def _check_month_day(cls, value: int | None) -> int | None:
+        if value is not None and not 1 <= value <= 31:
+            raise ValueError("month_day must be between 1 and 31")
+        return value
+
+    @field_validator("interval_days")
+    @classmethod
+    def _check_interval_days(cls, value: int | None) -> int | None:
+        if value is not None and not 1 <= value <= 365:
+            raise ValueError("interval_days must be between 1 and 365")
+        return value
+
+    @model_validator(mode="after")
+    def _check_schedule(self) -> "ReminderBase":
+        if self.recurrence == "weekly":
+            if not self.weekdays:
+                raise ValueError("weekly reminders require at least one weekday")
+        else:
+            self.weekdays = []
+
+        if self.recurrence == "monthly":
+            if self.month_day is None:
+                raise ValueError("monthly reminders require month_day")
+        else:
+            self.month_day = None
+
+        if self.recurrence == "interval":
+            if self.interval_days is None:
+                raise ValueError("interval reminders require interval_days")
+        else:
+            self.interval_days = None
+
+        if self.recurrence == "once":
+            self.ends_on = None
+        elif self.ends_on is not None and self.ends_on < self.start_date:
+            raise ValueError("ends_on must not be earlier than start_date")
+        return self

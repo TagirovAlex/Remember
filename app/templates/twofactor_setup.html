@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Двухфакторная защита — Remember{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Система</p>
+    <h1>Двухфакторная защита</h1>
+    <p class="page-meta">{{ 'Включена' if enabled else 'Настройка' }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--secondary" href="/settings">{{ helpers.icon('arrow-left', 16) }}К настройкам</a>
+  </div>
+</div>
+{{ helpers.flashes(request) }}
+
+{% if enabled %}
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">2FA включена</h2>
+    <span class="panel-meta">код при входе</span>
+  </div>
+  <div class="setup-copy">
+    <p>При входе потребуется код из приложения-аутентификатора</p>
+  </div>
+  <form method="post" action="/settings/2fa/disable" class="form-section">
+    <div class="field">
+      <label class="field-label" for="disable-code">Код из приложения</label>
+      <input type="text" id="disable-code" name="code" inputmode="numeric"
+             autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required>
+      <span class="field-hint">Выключение также завершит остальные сессии</span>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn--danger" type="submit">{{ helpers.icon('trash', 16) }}Выключить 2FA</button>
+    </div>
+  </form>
+</section>
+{% else %}
+<section class="panel">
+  <div class="panel-head">
+    <h2 class="panel-title">Подключение приложения</h2>
+    <span class="panel-meta">TOTP</span>
+  </div>
+  <div class="setup-copy">
+    <p>Отсканируйте QR-код в Google Authenticator, Aegis, 1Password или другом приложении</p>
+    <p>Если камера недоступна, введите секрет вручную: <code class="setup-secret">{{ secret }}</code></p>
+  </div>
+  <div class="setup-qr-wrap">
+    <img class="setup-qr" src="{{ qr_url }}" alt="QR-код для приложения-аутентификатора" width="200" height="200">
+  </div>
+  <form method="post" action="/settings/2fa/enable" class="form-section">
+    <div class="field">
+      <label class="field-label" for="enable-code">Первый код из приложения</label>
+      <input type="text" id="enable-code" name="code" inputmode="numeric"
+             autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required>
+      <span class="field-hint">2FA включится только после проверки первого кода</span>
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Включить 2FA</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

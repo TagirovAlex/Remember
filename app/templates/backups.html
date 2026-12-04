@@ -1,37 +1,53 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% block title %}Бэкапы — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Бэкапы</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Система</p>
+    <h1>Бэкапы</h1>
+    <p class="page-meta">{{ helpers.plural(backups|length, 'копия', 'копии', 'копий') }} в хранилище</p>
+  </div>
+  <div class="page-actions">
+    <form method="post" action="/backups/create">
+      <button class="btn" type="submit">{{ helpers.icon('database', 16) }}Создать бэкап</button>
+    </form>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
-<form class="inline" method="post" action="/backups/create">
-  <button class="btn" type="submit">+ Создать бэкап</button>
-</form>
 {% if backups %}
-<div class="table-responsive">
-  <table class="data-table">
-    <thead>
-      <tr><th>Имя</th><th>Размер</th><th>Дата</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for backup in backups %}
+<section class="panel">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Имя</th><th class="num">Размер</th><th>Дата</th><th>Действия</th></tr>
+      </thead>
+      <tbody>
+        {% for backup in backups %}
         <tr>
           <td>{{ backup.name }}</td>
-          <td>{{ backup.size }} байт</td>
+          <td class="num">{{ backup.size }} байт</td>
           <td>{{ backup.modified.strftime('%d.%m.%Y %H:%M') }}</td>
           <td class="actions">
-            <a class="btn btn-secondary btn-sm" href="/backups/download/{{ backup.name }}">Скачать</a>
-            <form class="inline" method="post" action="/backups/{{ backup.name }}/delete">
-              <button class="btn btn-danger btn-sm" type="submit">Удалить</button>
-            </form>
+            <div class="row-actions">
+              <a class="btn btn--secondary btn--sm" href="/backups/download/{{ backup.name }}">{{ helpers.icon('download', 16) }}Скачать</a>
+              <form class="inline-form" method="post" action="/backups/{{ backup.name }}/delete">
+                <button class="btn btn--danger btn--sm btn--icon" type="submit"
+                        title="Удалить" aria-label="Удалить">{{ helpers.icon('trash', 16) }}</button>
+              </form>
+            </div>
           </td>
         </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% else %}
-<p>Бэкапов пока нет.</p>
+<div class="empty">
+  {{ helpers.icon('database', 18) }}
+  <p class="empty-title">Бэкапов пока нет</p>
+  <p class="empty-text">Создайте копию базы перед изменениями в данных</p>
+</div>
 {% endif %}
 {% endblock %}

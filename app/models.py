@@ -35,7 +35,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String(260))
     role: Mapped[str] = mapped_column(String(20), default="user")
-    theme: Mapped[str] = mapped_column(String(10), default="light")
+    theme: Mapped[str] = mapped_column(String(10), default="ops")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -134,6 +134,43 @@ class OneTimeExpense(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     image: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Reminder(Base):
+    """Standalone reminder with a flexible recurrence schedule.
+
+    Times are stored in UTC; the owner's configured time zone is applied when
+    the schedule is built and rendered. ``next_at`` is the single source of
+    truth for the next Telegram delivery.
+    """
+
+    __tablename__ = "reminders"
+    __table_args__ = (
+        Index("ix_reminders_owner_next", "owner_id", "next_at"),
+        Index("ix_reminders_next_at", "next_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recurrence: Mapped[str] = mapped_column(String(20), default="once")
+    weekdays: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    month_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    interval_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
 
 
 class Payment(Base):

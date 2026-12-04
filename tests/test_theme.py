@@ -1,5 +1,6 @@
 import httpx
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -55,26 +56,27 @@ async def _login(client: httpx.AsyncClient):
     )
 
 
-async def test_set_theme_dark(client, session_factory):
+@pytest.mark.parametrize("theme", ["ops", "paper", "signal"])
+async def test_set_theme(client, session_factory, theme):
     await _login(client)
-    response = await client.post("/theme", data={"theme": "dark"})
+    response = await client.post("/theme", data={"theme": theme})
     assert response.status_code == 200
     assert response.json()["ok"] is True
     async with session_factory() as session:
-        from sqlalchemy import select
         user = await session.scalar(select(User).where(User.username == "admin"))
-        assert user.theme == "dark"
+        assert user.theme == theme
 
 
-async def test_set_theme_light(client, session_factory):
+@pytest.mark.parametrize(
+    ("legacy", "expected"), [("light", "ops"), ("dark", "signal")]
+)
+async def test_set_theme_legacy_aliases(client, session_factory, legacy, expected):
     await _login(client)
-    response = await client.post("/theme", data={"theme": "light"})
+    response = await client.post("/theme", data={"theme": legacy})
     assert response.status_code == 200
-    assert response.json()["ok"] is True
     async with session_factory() as session:
-        from sqlalchemy import select
         user = await session.scalar(select(User).where(User.username == "admin"))
-        assert user.theme == "light"
+        assert user.theme == expected
 
 
 async def test_set_theme_invalid(client):
@@ -84,16 +86,15 @@ async def test_set_theme_invalid(client):
     assert response.json()["ok"] is False
 
 
-async def test_default_theme_is_light(client, session_factory):
+async def test_default_theme_is_ops(client, session_factory):
     async with session_factory() as session:
-        from sqlalchemy import select
         user = await session.scalar(select(User).where(User.username == "admin"))
-        assert user.theme == "light"
+        assert user.theme == "ops"
 
 
 async def test_page_renders_data_theme(client):
     await _login(client)
-    await client.post("/theme", data={"theme": "dark"})
+    await client.post("/theme", data={"theme": "paper"})
     response = await client.get("/")
     assert response.status_code == 200
-    assert 'data-theme="dark"' in response.text
+    assert 'data-theme="paper"' in response.text

@@ -1,16 +1,30 @@
 {% extends "base.html" %}
-{% block nav %}{% endblock %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Вход — Remember{% endblock %}
 {% block content %}
-<div class="auth-wrap">
+<div class="auth-card">
   <h1>Вход</h1>
+  <p class="auth-sub">Откройте журнал серверов, подписок и платежей</p>
   {% set error = request.query_params.get('error') %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-  <form method="post" action="/login" class="auth-card">
-    <label for="username">Логин (username)</label>
-    <input type="text" id="username" name="username" required autofocus autocomplete="username">
-    <label for="password">Пароль</label>
-    <input type="password" id="password" name="password" required autocomplete="current-password">
-    <button class="btn" type="submit">Войти</button>
+  {% if error %}
+  <div class="flash flash--error" role="alert">
+    {{ helpers.icon('alert', 16) }}
+    <span>{{ error }}</span>
+  </div>
+  {% endif %}
+  <form method="post" action="/login">
+    <div class="field">
+      <label class="field-label" for="username">Логин</label>
+      <input type="text" id="username" name="username" required autofocus autocomplete="username">
+    </div>
+    <div class="field">
+      <label class="field-label" for="password">Пароль</label>
+      <input type="password" id="password" name="password" required autocomplete="current-password">
+    </div>
+    <div class="form-actions">
+      <button class="btn" type="submit">Войти</button>
+    </div>
   </form>
+  <p class="auth-links">Нет аккаунта? <a href="/register">Регистрация</a></p>
 </div>
 {% endblock %}

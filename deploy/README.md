@@ -10,8 +10,10 @@ cp .env.example .env      # заполнить секреты
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-- Контекст сборки — корень проекта, Dockerfile — `deploy/Dockerfile`.
-- База SQLite хранится в `./data` (монтируется в `/data`).
+- Контекст сборки — корень проекта, Dockerfile — `deploy/Dockerfile`; образ
+  копирует и `app/`, и `tools/` (модуль TOTP).
+- База SQLite, бэкапы, картинки и TOTP-секреты хранятся в `./data`
+  (монтируется в `/data`, включая `data/totp/`).
 - Порт по умолчанию `8000` (задаётся `PORT` в `.env`), рестарт — `unless-stopped`.
   Если меняете `PORT`, обновите проброс порта в `docker-compose.yml`.
 

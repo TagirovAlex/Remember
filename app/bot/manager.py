@@ -14,6 +14,7 @@ from functools import partial
 from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramAPIError
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.bot.bot import build_bot, build_dispatcher
@@ -21,6 +22,7 @@ from app.bot.handlers import set_session_factory
 from app.bot.keyboards import binding_notice_text, confirm_binding_keyboard
 from app.bot.sender import (
     send_digest_to_subscribers,
+    send_due_reminders,
     send_evening_reminder_to_subscribers,
 )
 from app.config import settings
@@ -30,6 +32,7 @@ from app.services import settings as settings_service
 logger = logging.getLogger(__name__)
 
 _BOT_SLOTS = ("morning", "evening")
+REMINDERS_JOB_ID = "remember-reminders"
 
 
 class BotManager:
@@ -104,6 +107,16 @@ class BotManager:
         except Exception:
             logger.exception("failed to drop bot digest slots")
 
+    def _drop_reminders_job(self) -> None:
+        """Remove the recurring reminder delivery job; never raise."""
+        if self._scheduler is None:
+            return
+        try:
+            if self._scheduler.get_job(REMINDERS_JOB_ID) is not None:
+                self._scheduler.remove_job(REMINDERS_JOB_ID)
+        except Exception:
+            logger.exception("failed to drop the reminders job")
+
     async def _run_polling(self, bot: Bot, dispatcher: Dispatcher) -> None:
         """Run the polling loop under supervision; failures become status errors.
 
@@ -126,6 +139,7 @@ class BotManager:
                 for key in _BOT_SLOTS:
                     self._senders.pop(key, None)
             await self._drop_slots()
+            self._drop_reminders_job()
             with suppress(Exception):
                 await bot.session.close()
 
@@ -165,9 +179,18 @@ class BotManager:
             self._senders["morning"] = partial(send_digest_to_subscribers, bot)
             self._senders["evening"] = partial(send_evening_reminder_to_subscribers, bot)
             await plan_jobs(self._scheduler, self._senders, self._factory)
+            self._scheduler.add_job(
+                send_due_reminders,
+                trigger=CronTrigger(minute="*"),
+                id=REMINDERS_JOB_ID,
+                replace_existing=True,
+                max_instances=1,
+                kwargs={"bot": bot, "factory": self._factory},
+            )
         except Exception:
             self._senders.pop("morning", None)
             self._senders.pop("evening", None)
+            self._drop_reminders_job()
             with suppress(Exception):
                 await bot.session.close()
             logger.exception("failed to plan bot digest slots")
@@ -189,6 +212,7 @@ class BotManager:
             self._senders.pop("morning", None)
             self._senders.pop("evening", None)
             await self._drop_slots()
+            self._drop_reminders_job()
             with suppress(Exception):
                 await bot.session.close()
             logger.exception("bot get_me() failed; the bot will not start")
@@ -233,6 +257,7 @@ class BotManager:
             for key in _BOT_SLOTS:
                 self._senders.pop(key, None)
         await self._drop_slots()
+        self._drop_reminders_job()
         bot = self._bot
         if bot is not None:
             with suppress(Exception):

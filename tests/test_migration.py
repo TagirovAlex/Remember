@@ -186,7 +186,7 @@ async def test_migrate_schema_adds_columns_and_backfills(engine, factory):
             text("SELECT value FROM settings WHERE key=:key"),
             {"key": SCHEMA_VERSION_KEY},
         )
-        assert version.scalar() == "2"
+        assert version.scalar() == "3"
 
 
 async def test_migrate_schema_fallback_to_first_user(factory):
@@ -259,7 +259,7 @@ async def test_migrate_schema_is_idempotent(engine, factory):
             )
         ).scalar()
         assert server_idx_1 == server_idx_2
-        assert version_1 == version_2 == "2"
+        assert version_1 == version_2 == "3"
 
 
 async def test_migrate_schema_fresh_db_is_noop(factory):
@@ -284,7 +284,7 @@ async def test_migrate_schema_fresh_db_is_noop(factory):
                 {"key": SCHEMA_VERSION_KEY},
             )
         ).scalar()
-        assert version == "2"
+        assert version == "3"
         await migrate_schema(session)
     await engine.dispose()
 
@@ -327,3 +327,28 @@ async def test_migrate_schema_preserves_data(engine, factory):
             ("gpu-1", 1000, "2026-09-16", 1),
             ("gpu-2", 2000, "2027-01-01", 1),
         ]
+async def test_migrate_schema_maps_legacy_themes(engine, factory):
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO users (id, username, password_hash, role, theme, "
+                "is_active, created_at, updated_at) "
+                "VALUES (1, 'admin', 'x', 'admin', 'light', 1, "
+                "'2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO users (id, username, password_hash, role, theme, "
+                "is_active, created_at, updated_at) "
+                "VALUES (2, 'dark-user', 'x', 'user', 'dark', 1, "
+                "'2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+            )
+        )
+    async with factory() as session:
+        await migrate_schema(session)
+    async with factory() as session:
+        themes = (
+            await session.execute(text("SELECT theme FROM users ORDER BY id"))
+        ).scalars().all()
+        assert themes == ["ops", "signal"]

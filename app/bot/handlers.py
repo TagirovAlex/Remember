@@ -1,6 +1,6 @@
 """Telegram bot command handlers and callbacks (all user messages are in Russian)."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import F, Router
@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.bot import reminder_ui
 from app.bot.keyboards import (
     PERIOD_LABELS,
     add_kind_keyboard,
@@ -36,13 +37,31 @@ from app.bot.keyboards import (
     parse_menu_pay_kind_callback,
     parse_pay_callback,
     parse_period_callback,
+    parse_recurrence_callback,
+    parse_reminder_action,
+    parse_reminder_callback,
     parse_view_card_callback,
+    parse_weekday_callback,
     pay_keyboard,
     period_keyboard,
+    recurrence_keyboard,
+    reminder_card_keyboard,
+    reminder_delete_keyboard,
+    reminders_keyboard,
     view_card_keyboard,
+    weekday_keyboard,
 )
 from app.db import SessionLocal
-from app.models import BotSubscriber, OneTimeExpense, Payment, Server, Subscription, User
+from app.models import (
+    BotSubscriber,
+    OneTimeExpense,
+    Payment,
+    Reminder,
+    Server,
+    Subscription,
+    User,
+)
+from app.services import reminders
 from app.services.billing import (
     NotOwnerError,
     collect_digest,
@@ -79,6 +98,8 @@ HELP_TEXT = (
     "/overdue — просроченные платежи\n"
     "/stats — сводка за текущий месяц\n"
     "/list — список серверов и подписок\n"
+    "/reminders — список напоминаний\n"
+    "/addreminder — добавить напоминание\n"
     "/add — быстро добавить сервер или подписку\n"
     "/addexpense — быстро добавить разовый расход\n"
     "/history [N] — последние платежи (N до 30)\n"
@@ -243,7 +264,7 @@ async def _menu_binding_hint(callback: CallbackQuery) -> None:
 
 
 async def _menu_edit(
-    callback: CallbackQuery, text: str, keyboard: InlineKeyboardMarkup
+    callback: CallbackQuery, text: str, keyboard: InlineKeyboardMarkup | None
 ) -> None:
     """Replace the current menu message, keeping a single message in chat."""
     if callback.message is None:
@@ -290,7 +311,7 @@ async def _menu_list(
 async def on_menu(callback: CallbackQuery, state: FSMContext) -> None:
     action = parse_menu_callback(callback.data)
     if action is not None:
-        await _menu_action(callback, action)
+        await _menu_action(callback, action, state)
         return
     target_type = parse_menu_pay_kind_callback(callback.data)
     if target_type is not None:
@@ -303,7 +324,42 @@ async def on_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer("Некорректная кнопка")
 
 
-async def _menu_action(callback: CallbackQuery, action: str) -> None:
+async def _reminder_list_data(
+    session: AsyncSession, owner_id: int
+) -> tuple[str, InlineKeyboardMarkup]:
+    """Load the owner's latest reminders and render the list with buttons."""
+    items = list(
+        (
+            await session.scalars(
+                select(Reminder)
+                .where(Reminder.owner_id == owner_id)
+                .order_by(Reminder.is_active.desc(), Reminder.next_at)
+                .limit(10)
+            )
+        ).all()
+    )
+    tz_name = await get_tz(session) or "UTC"
+    return (
+        reminder_ui.render_reminder_list(items, tz_name),
+        reminders_keyboard(items, tz_name),
+    )
+
+
+async def _start_reminder_add(
+    message: Message, state: FSMContext, owner_id: int
+) -> None:
+    """Start the step-by-step reminder creation FSM."""
+    await state.clear()
+    await state.update_data(owner_id=owner_id)
+    await state.set_state(ReminderAddStates.title)
+    await message.answer("Название напоминания:")
+
+
+async def _menu_action(
+    callback: CallbackQuery, action: str, state: FSMContext
+) -> None:
+    if action in ("main", "reminders"):
+        await state.clear()
     user = await _menu_owner(callback)
     if user is None:
         await _menu_binding_hint(callback)
@@ -313,6 +369,21 @@ async def _menu_action(callback: CallbackQuery, action: str) -> None:
     elif action in ("pay", "add"):
         text = "Что оплачиваем?" if action == "pay" else "Что добавляем?"
         await _menu_edit(callback, text, menu_kind_keyboard(action))
+    elif action == "reminders":
+        async with session_factory() as session:
+            text, keyboard = await _reminder_list_data(session, user.id)
+        await _menu_edit(callback, text, keyboard)
+    elif action == "add_reminder":
+        await state.clear()
+        await state.update_data(owner_id=user.id)
+        await state.set_state(ReminderAddStates.title)
+        await callback.answer()
+        await _menu_edit(
+            callback,
+            "Название напоминания:",
+            InlineKeyboardMarkup(inline_keyboard=[]),
+        )
+        return
     elif action in ("subs", "servers"):
         target_type = "subscription" if action == "subs" else "server"
         async with session_factory() as session:
@@ -429,6 +500,15 @@ async def cmd_overdue(message: Message) -> None:
             return
         text, keyboard = await _section_response(session, "overdue", user.id)
     await message.answer(text, reply_markup=keyboard)
+
+
+@router.message(Command("cancel"), StateFilter("*"))
+async def cmd_cancel(message: Message, state: FSMContext) -> None:
+    if await state.get_state() is None:
+        await message.answer("Нечего отменять")
+        return
+    await state.clear()
+    await message.answer("Отменено")
 
 
 async def _list_text(
@@ -745,6 +825,437 @@ async def add_enter_next_due(message: Message, state: FSMContext) -> None:
     )
 
 
+class ReminderAddStates(StatesGroup):
+    """FSM steps for the /addreminder command."""
+
+    title = State()
+    date = State()
+    time = State()
+    recurrence = State()
+    weekdays = State()
+    month_day = State()
+    interval_days = State()
+
+
+class ReminderShiftStates(StatesGroup):
+    """FSM step for moving the nearest reminder firing."""
+
+    wait_datetime = State()
+
+
+@router.message(Command("reminders"))
+async def cmd_reminders(message: Message) -> None:
+    async with session_factory() as session:
+        user = await _owner(session, message.chat.id)
+        if user is None:
+            await session.commit()
+            await message.answer(BINDING_HINT)
+            return
+        text, keyboard = await _reminder_list_data(session, user.id)
+        await session.commit()
+    await message.answer(text, reply_markup=keyboard)
+
+
+@router.message(Command("addreminder"))
+async def cmd_addreminder(message: Message, state: FSMContext) -> None:
+    async with session_factory() as session:
+        user = await _owner(session, message.chat.id)
+        await session.commit()
+        if user is None:
+            await message.answer(BINDING_HINT)
+            return
+        owner_id = user.id
+    await _start_reminder_add(message, state, owner_id)
+
+
+@router.message(ReminderAddStates.title, F.text)
+async def reminder_add_title(message: Message, state: FSMContext) -> None:
+    title = message.text.strip()
+    if not title:
+        await message.answer("Название не может быть пустым")
+        return
+    if len(title) > 200:
+        await message.answer("Слишком длинное название (до 200 символов)")
+        return
+    await state.update_data(title=title)
+    await state.set_state(ReminderAddStates.date)
+    await message.answer("Дата (ДД.ММ.ГГГГ, «сегодня» или «завтра»):")
+
+
+@router.message(ReminderAddStates.date, F.text)
+async def reminder_add_date(message: Message, state: FSMContext) -> None:
+    async with session_factory() as session:
+        reference = await today(session)
+        await session.commit()
+    parsed = reminder_ui.parse_local_date(message.text, reference)
+    if parsed is None:
+        await message.answer(
+            "Не понял дату. Формат: ДД.ММ.ГГГГ, «сегодня» или «завтра»"
+        )
+        return
+    await state.update_data(date=parsed.isoformat())
+    await state.set_state(ReminderAddStates.time)
+    await message.answer("Время (ЧЧ:ММ):")
+
+
+@router.message(ReminderAddStates.time, F.text)
+async def reminder_add_time(message: Message, state: FSMContext) -> None:
+    parsed = reminder_ui.parse_local_time(message.text)
+    if parsed is None:
+        await message.answer("Не понял время. Формат: ЧЧ:ММ, например 09:30")
+        return
+    await state.update_data(time=parsed.strftime("%H:%M"))
+    await state.set_state(ReminderAddStates.recurrence)
+    await message.answer("Как повторять?", reply_markup=recurrence_keyboard())
+
+
+@router.callback_query(ReminderAddStates.recurrence, F.data)
+async def reminder_add_recurrence(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    recurrence = parse_recurrence_callback(callback.data)
+    if recurrence is None:
+        await callback.answer("Некорректная кнопка")
+        return
+    await state.update_data(recurrence=recurrence)
+    await callback.answer(reminders.RECURRENCE_LABELS[recurrence])
+    message = callback.message
+    if message is None:
+        return
+    if recurrence == "weekly":
+        await state.update_data(weekdays=[])
+        await state.set_state(ReminderAddStates.weekdays)
+        await _edit_message(message, "Выберите дни недели:", weekday_keyboard(set()))
+    elif recurrence == "monthly":
+        await state.set_state(ReminderAddStates.month_day)
+        await _edit_message(
+            message,
+            "День месяца (1–31):",
+            InlineKeyboardMarkup(inline_keyboard=[]),
+        )
+    elif recurrence == "interval":
+        await state.set_state(ReminderAddStates.interval_days)
+        await _edit_message(
+            message,
+            "Интервал в днях (1–365):",
+            InlineKeyboardMarkup(inline_keyboard=[]),
+        )
+    else:
+        await _finish_reminder(message, state)
+
+
+@router.callback_query(ReminderAddStates.weekdays, F.data)
+async def reminder_add_weekdays(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    parsed = parse_weekday_callback(callback.data)
+    if parsed is None:
+        await callback.answer("Некорректная кнопка")
+        return
+    data = await state.get_data()
+    selected = set(data.get("weekdays") or [])
+    if parsed == "done":
+        if not selected:
+            await callback.answer("Выберите хотя бы один день", show_alert=True)
+            return
+        await callback.answer()
+        if callback.message is not None:
+            await _finish_reminder(callback.message, state)
+        return
+    selected.symmetric_difference_update({int(parsed)})
+    await state.update_data(weekdays=sorted(selected))
+    await callback.answer()
+    if callback.message is not None:
+        await _edit_message(
+            callback.message, "Выберите дни недели:", weekday_keyboard(selected)
+        )
+
+
+@router.message(ReminderAddStates.month_day, F.text)
+async def reminder_add_month_day(message: Message, state: FSMContext) -> None:
+    try:
+        month_day = int(message.text.strip())
+    except ValueError:
+        await message.answer("Введите день месяца числом от 1 до 31:")
+        return
+    if not 1 <= month_day <= 31:
+        await message.answer("День месяца должен быть от 1 до 31:")
+        return
+    await state.update_data(month_day=month_day)
+    await _finish_reminder(message, state)
+
+
+@router.message(ReminderAddStates.interval_days, F.text)
+async def reminder_add_interval_days(
+    message: Message, state: FSMContext
+) -> None:
+    try:
+        interval_days = int(message.text.strip())
+    except ValueError:
+        await message.answer("Введите интервал числом от 1 до 365:")
+        return
+    if not 1 <= interval_days <= 365:
+        await message.answer("Интервал должен быть от 1 до 365 дней:")
+        return
+    await state.update_data(interval_days=interval_days)
+    await _finish_reminder(message, state)
+
+
+async def _finish_reminder(message: Message, state: FSMContext) -> None:
+    """Validate the collected data, persist the reminder and confirm."""
+    data = await state.get_data()
+    try:
+        title = data["title"]
+        start_date = date.fromisoformat(data["date"])
+        start_time = time.fromisoformat(data["time"])
+    except (KeyError, ValueError):
+        await state.clear()
+        await message.answer("Не удалось создать напоминание, попробуйте ещё раз")
+        return
+
+    recurrence = data.get("recurrence", "once")
+    weekdays = list(data.get("weekdays") or [])
+    month_day = data.get("month_day")
+    interval_days = data.get("interval_days")
+    owner_id = data["owner_id"]
+
+    async with session_factory() as session:
+        tz_name = await get_tz(session) or "UTC"
+        zone = reminders.get_zone(tz_name)
+        now = datetime.now(UTC)
+        start_local = datetime.combine(start_date, start_time, tzinfo=zone)
+        next_local = reminders.next_after(
+            start_local,
+            recurrence,
+            now=now.astimezone(zone),
+            weekdays=weekdays,
+            month_day=month_day,
+            interval_days=interval_days,
+            anchor_date=start_date,
+        )
+        if (
+            next_local is not None
+            and recurrence == "weekly"
+            and next_local.weekday() not in weekdays
+        ):
+            while (
+                next_local is not None
+                and next_local.weekday() not in weekdays
+            ):
+                next_local = reminders.next_occurrence(
+                    next_local, "weekly", weekdays=weekdays
+                )
+        if next_local is None:
+            await state.set_state(ReminderAddStates.date)
+            await message.answer(
+                "Разовое напоминание должно быть в будущем\n"
+                "Дата (ДД.ММ.ГГГГ, «сегодня» или «завтра»):"
+            )
+            return
+        reminder = Reminder(
+            owner_id=owner_id,
+            title=title,
+            start_at=start_local.astimezone(UTC),
+            next_at=next_local.astimezone(UTC),
+            recurrence=recurrence,
+            weekdays=(
+                reminders.serialize_weekdays(weekdays)
+                if recurrence == "weekly"
+                else None
+            ),
+            month_day=month_day,
+            interval_days=interval_days,
+            is_active=True,
+        )
+        session.add(reminder)
+        await session.commit()
+        await session.refresh(reminder)
+        text = reminder_ui.format_created(reminder, tz_name)
+
+    await state.clear()
+    await message.answer(text, reply_markup=back_to_menu_keyboard())
+
+
+async def _edit_message(
+    message: Message, text: str, keyboard: InlineKeyboardMarkup | None
+) -> None:
+    """Edit a bot message, ignoring Telegram edit errors."""
+    try:
+        await message.edit_text(text, reply_markup=keyboard)
+    except TelegramBadRequest:
+        return
+
+
+async def _owned_reminder(
+    session: AsyncSession, owner_id: int, reminder_id: int
+) -> Reminder | None:
+    """Return a reminder only when it belongs to the owner."""
+    return await session.scalar(
+        select(Reminder).where(
+            Reminder.id == reminder_id, Reminder.owner_id == owner_id
+        )
+    )
+
+
+@router.callback_query(F.data.startswith("rem:"))
+async def on_reminder_view(callback: CallbackQuery) -> None:
+    reminder_id = parse_reminder_callback(callback.data)
+    if reminder_id is None:
+        await callback.answer("Некорректная кнопка")
+        return
+    async with session_factory() as session:
+        chat_id = callback.message.chat.id if callback.message is not None else 0
+        user = await _owner(session, chat_id)
+        if user is None:
+            await session.commit()
+            await _menu_binding_hint(callback)
+            return
+        reminder = await _owned_reminder(session, user.id, reminder_id)
+        if reminder is None:
+            await session.commit()
+            await callback.answer("Напоминание не найдено")
+            return
+        tz_name = await get_tz(session) or "UTC"
+        text = reminder_ui.render_reminder_card(reminder, tz_name)
+        keyboard = reminder_card_keyboard(reminder)
+        await session.commit()
+    await callback.answer()
+    await _menu_edit(callback, text, keyboard)
+
+
+@router.callback_query(F.data.startswith("ract:"))
+async def on_reminder_action(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    parsed = parse_reminder_action(callback.data)
+    if parsed is None:
+        await callback.answer("Некорректная кнопка")
+        return
+    action, reminder_id = parsed
+    async with session_factory() as session:
+        chat_id = callback.message.chat.id if callback.message is not None else 0
+        user = await _owner(session, chat_id)
+        if user is None:
+            await session.commit()
+            await _menu_binding_hint(callback)
+            return
+        reminder = await _owned_reminder(session, user.id, reminder_id)
+        if reminder is None:
+            await session.commit()
+            await callback.answer("Напоминание не найдено")
+            return
+
+        if action == "toggle":
+            reminder.is_active = not reminder.is_active
+            no_future = False
+            if reminder.is_active:
+                tz_name = await get_tz(session) or "UTC"
+                following = reminder_ui.resume_next_at(
+                    reminder, tz_name, datetime.now(UTC)
+                )
+                if following is None:
+                    reminder.is_active = False
+                    no_future = True
+                else:
+                    reminder.next_at = following
+            await session.commit()
+            await session.refresh(reminder)
+            tz_name = await get_tz(session) or "UTC"
+            text = reminder_ui.render_reminder_card(reminder, tz_name)
+            keyboard = reminder_card_keyboard(reminder)
+            if no_future:
+                answer = "Больше нет будущих срабатываний"
+            elif reminder.is_active:
+                answer = "Напоминание включено"
+            else:
+                answer = "Напоминание остановлено"
+            await callback.answer(answer)
+            await _menu_edit(callback, text, keyboard)
+            return
+
+        if action == "shift":
+            await state.set_state(ReminderShiftStates.wait_datetime)
+            await state.update_data(reminder_id=reminder.id)
+            keyboard = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text="Отмена", callback_data="menu:reminders"
+                        )
+                    ]
+                ]
+            )
+            await callback.answer()
+            await _menu_edit(
+                callback,
+                "Новая дата и время (ДД.ММ.ГГГГ ЧЧ:ММ):",
+                keyboard,
+            )
+            return
+
+        if action == "delete":
+            text = f"Удалить напоминание «{reminder.title}»?"
+            keyboard = reminder_delete_keyboard(reminder.id)
+            await callback.answer()
+            await _menu_edit(callback, text, keyboard)
+            return
+
+        await session.delete(reminder)
+        await session.commit()
+    await callback.answer("Напоминание удалено")
+    await _menu_edit(callback, "Напоминание удалено", back_to_menu_keyboard())
+
+
+@router.message(ReminderShiftStates.wait_datetime, F.text)
+async def reminder_shift_datetime(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    reminder_id = data.get("reminder_id")
+    async with session_factory() as session:
+        reference = await today(session)
+        await session.commit()
+    parsed = reminder_ui.parse_local_datetime(message.text, reference)
+    if parsed is None:
+        await message.answer(
+            "Не понял дату и время. Формат: ДД.ММ.ГГГГ ЧЧ:ММ"
+        )
+        return
+
+    async with session_factory() as session:
+        user = await _owner(session, message.chat.id)
+        if user is None:
+            await state.clear()
+            await session.commit()
+            await message.answer(BINDING_HINT)
+            return
+        reminder = (
+            await _owned_reminder(session, user.id, int(reminder_id))
+            if reminder_id is not None
+            else None
+        )
+        if reminder is None:
+            await state.clear()
+            await session.commit()
+            await message.answer("Напоминание не найдено")
+            return
+        tz_name = await get_tz(session) or "UTC"
+        local_value = reminder_ui.as_future_local(
+            parsed, tz_name, datetime.now(UTC)
+        )
+        if local_value is None:
+            await message.answer("Дата и время должны быть в будущем")
+            return
+        reminder.next_at = local_value.astimezone(UTC)
+        if reminder.recurrence == "once":
+            reminder.start_at = reminder.next_at
+        await session.commit()
+        await session.refresh(reminder)
+        text = reminder_ui.render_reminder_card(reminder, tz_name)
+        keyboard = reminder_card_keyboard(reminder)
+
+    await state.clear()
+    await message.answer(text, reply_markup=keyboard)
+
+
 class ExpenseStates(StatesGroup):
     """FSM steps for the /addexpense command."""
 
@@ -847,15 +1358,6 @@ async def expense_enter_date(message: Message, state: FSMContext) -> None:
         f"✅ Расход «{expense.title}» — {fmt_money(expense.amount_rub)}, "
         f"{expense.paid_date:%d.%m.%Y}"
     )
-
-
-@router.message(Command("cancel"), StateFilter("*"))
-async def cmd_cancel(message: Message, state: FSMContext) -> None:
-    if await state.get_state() is None:
-        await message.answer("Нечего отменять")
-        return
-    await state.clear()
-    await message.answer("Отменено")
 
 
 async def _get_target(

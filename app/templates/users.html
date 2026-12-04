@@ -1,37 +1,61 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% block title %}Пользователи — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Пользователи</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Система</p>
+    <h1>Пользователи</h1>
+    <p class="page-meta">{{ helpers.plural(rows|length, 'учётная запись', 'учётные записи', 'учётных записей') }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/users/new">{{ helpers.icon('plus', 16) }}Добавить</a>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
-<a class="btn" href="/users/new">+ Добавить пользователя</a>
 {% if rows %}
-<div class="table-responsive">
-  <table class="data-table">
-    <thead>
-      <tr><th>Логин</th><th>Роль</th><th>Активен</th><th>Telegram</th><th>Создан</th><th></th></tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
+<section class="panel">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Логин</th><th>Роль</th><th>Активен</th><th>Telegram</th><th>2FA</th><th>Создан</th><th>Действия</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
         <tr>
           <td>{{ row.username }}</td>
           <td>{{ row.role }}</td>
           <td>{{ row.is_active }}</td>
           <td>{{ row.telegram }}</td>
+          <td>{{ row.totp }}</td>
           <td>{{ row.created_at }}</td>
           <td class="actions">
-            <a class="btn btn-secondary btn-sm" href="/users/{{ row.id }}/edit">Изменить</a>
-            <form class="inline" method="post" action="/users/{{ row.id }}/delete">
-              <button class="btn btn-danger btn-sm" type="submit">Удалить</button>
-            </form>
+            <div class="row-actions">
+              {% if row.totp == 'Включена' %}
+              <form class="inline-form" method="post" action="/users/{{ row.id }}/2fa/reset">
+                <button class="btn btn--secondary btn--sm btn--icon" type="submit"
+                        title="Сбросить 2FA" aria-label="Сбросить 2FA">{{ helpers.icon('shield', 16) }}</button>
+              </form>
+              {% endif %}
+              <a class="btn btn--secondary btn--sm btn--icon" href="/users/{{ row.id }}/edit"
+                 title="Изменить" aria-label="Изменить">{{ helpers.icon('pencil', 16) }}</a>
+              <form class="inline-form" method="post" action="/users/{{ row.id }}/delete">
+                <button class="btn btn--danger btn--sm btn--icon" type="submit"
+                        title="Удалить" aria-label="Удалить">{{ helpers.icon('trash', 16) }}</button>
+              </form>
+            </div>
           </td>
         </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% else %}
-<p>Пользователей пока нет.</p>
+<div class="empty">
+  {{ helpers.icon('users', 18) }}
+  <p class="empty-title">Пользователей пока нет</p>
+  <p class="empty-text">Создайте учётную запись, чтобы дать доступ к журналу</p>
+</div>
 {% endif %}
 {% endblock %}

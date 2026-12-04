@@ -1,89 +1,213 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% block title %}Дашборд — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Дашборд</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Операционная сводка</p>
+    <h1>Дашборд</h1>
+    <p class="page-meta">{{ today }} · горизонт {{ soon_days }} дней</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--secondary" href="/reminders">Напоминания</a>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
 
-<section class="cards">
-  <div class="card">
-    <div class="card-label">Сегодня</div>
-    <div class="card-value">{{ digest.total_today|money }}</div>
-    <div class="card-note">{{ digest.due_today|length }} оплат</div>
+<section class="stat-grid" aria-label="Сводка платежей">
+  <div class="stat">
+    <p class="stat-label">Сегодня</p>
+    <p class="stat-value">{{ digest.total_today|money }}</p>
+    <p class="stat-note">{{ helpers.plural(digest.due_today|length, 'оплата', 'оплаты', 'оплат') }}</p>
   </div>
-  <div class="card">
-    <div class="card-label">Ближайшие {{ soon_days }} дней</div>
-    <div class="card-value">{{ digest.total_soon|money }}</div>
-    <div class="card-note">{{ digest.due_soon|length }} оплат</div>
+  <div class="stat">
+    <p class="stat-label">Ближайшие {{ soon_days }} дней</p>
+    <p class="stat-value">{{ digest.total_soon|money }}</p>
+    <p class="stat-note">{{ helpers.plural(digest.due_soon|length, 'оплата', 'оплаты', 'оплат') }}</p>
   </div>
-  <div class="card card-warn">
-    <div class="card-label">Просрочено</div>
-    <div class="card-value">{{ digest.total_overdue|money }}</div>
-    <div class="card-note">{{ digest.overdue|length }} оплат</div>
+  <div class="stat {{ 'stat--danger' if digest.total_overdue > 0 else '' }}">
+    <p class="stat-label">Просрочено</p>
+    <p class="stat-value">{{ digest.total_overdue|money }}</p>
+    <p class="stat-note">{{ helpers.plural(digest.overdue|length, 'оплата', 'оплаты', 'оплат') }}</p>
   </div>
 </section>
 
-<h2>Сегодня</h2>
-{{ helpers.mini_table(digest.due_today, '/') }}
+{% set groups = [
+  {'label': 'Сегодня', 'rows': digest.due_today, 'total': digest.total_today},
+  {'label': 'Ближайшие ' ~ soon_days ~ ' дней', 'rows': digest.due_soon, 'total': digest.total_soon},
+  {'label': 'Просрочено', 'rows': digest.overdue, 'total': digest.total_overdue}
+] %}
+{% set total_events = digest.due_today|length + digest.due_soon|length + digest.overdue|length %}
 
-<h2>Ближайшие {{ soon_days }} дней</h2>
-{{ helpers.mini_table(digest.due_soon, '/') }}
+<div class="dash-hero">
+  <section class="panel" aria-labelledby="week-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="week-title">Нагрузка на 7 дней</h2>
+      <span class="panel-meta">суммы платежей по дням</span>
+    </div>
+    <div class="chart-scroll">
+      <div class="week-chart" role="img" aria-label="Платежи по дням на неделю вперёд">
+        {% for item in week_load %}
+        <div class="week-col {{ 'is-today' if item.is_today else '' }}"
+             title="{{ item.label }}, {{ item.day }} — {{ item.total|money if item.total else 'нет платежей' }}">
+          <span class="week-total">{{ item.total|money if item.total else '—' }}</span>
+          <div class="week-rail">
+            {% if item.total %}<span class="week-bar" style="height: {{ item.height }}%"></span>{% endif %}
+          </div>
+          <span class="week-day">{{ item.label }}</span>
+          <span class="week-date">{{ item.day }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <ul class="visually-hidden">
+        {% for item in week_load %}
+        <li>{{ item.label }}, {{ item.day }}: {{ item.total|money if item.total else 'нет платежей' }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% set week = namespace(total=0, peak=None) %}
+    {% for item in week_load %}
+      {% set week.total = week.total + item.total %}
+      {% if item.total > 0 and (week.peak is none or item.total > week.peak.total) %}
+        {% set week.peak = item %}
+      {% endif %}
+    {% endfor %}
+    <div class="week-summary">
+      <div class="week-summary-item">
+        <span class="week-summary-label">За 7 дней</span>
+        <span class="week-summary-value">{{ week.total|money }}</span>
+      </div>
+      <div class="week-summary-item">
+        <span class="week-summary-label">Пик</span>
+        <span class="week-summary-value">
+          {% if week.peak %}{{ week.peak.label }}, {{ week.peak.day }} · {{ week.peak.total|money }}{% else %}нет платежей{% endif %}
+        </span>
+      </div>
+    </div>
+  </section>
 
-<h2>Просрочено</h2>
-{{ helpers.mini_table(digest.overdue, '/') }}
+  <section class="panel" aria-labelledby="events-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="events-title">Ближайшие события</h2>
+      <span class="panel-meta">{{ helpers.plural(total_events, 'событие', 'события', 'событий') }}</span>
+    </div>
+    {% if total_events %}
+      {% set ns = namespace(first=true) %}
+      {% for group in groups %}
+        {% if group.rows %}
+        <div class="timeline-group">
+          <div class="timeline-group-head">
+            <h3 class="timeline-group-title">{{ group.label }}</h3>
+            <span class="timeline-group-meta">{{ helpers.plural(group.rows|length, 'оплата', 'оплаты', 'оплат') }} · {{ group.total|money }}</span>
+          </div>
+          {{ helpers.event_list(group.rows, '/', emphasize_first=(ns.first and group.rows|length > 0)) }}
+        </div>
+        {% set ns.first = false %}
+        {% endif %}
+      {% endfor %}
+    {% else %}
+    <div class="empty">
+      {{ helpers.icon('bell', 18) }}
+      <p class="empty-title">Сроков на горизонте нет</p>
+      <p class="empty-text">Платежи на сегодня и ближайшие дни появятся здесь</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
 
-<h2>Активные серверы</h2>
-{{ helpers.mini_table(servers, '/') }}
+<div class="dash-pair">
+  <section class="panel" aria-labelledby="servers-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="servers-title">Активные серверы</h2>
+      <span class="panel-meta">{{ helpers.plural(servers|length, 'сервер', 'сервера', 'серверов') }}</span>
+    </div>
+    {{ helpers.mini_table(servers, '/') }}
+  </section>
+  <section class="panel" aria-labelledby="subscriptions-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="subscriptions-title">Активные подписки</h2>
+      <span class="panel-meta">{{ helpers.plural(subscriptions|length, 'подписка', 'подписки', 'подписок') }}</span>
+    </div>
+    {{ helpers.mini_table(subscriptions, '/') }}
+  </section>
+</div>
 
-<h2>Подписки</h2>
-{{ helpers.mini_table(subscriptions, '/') }}
-
-<h2>Последние платежи</h2>
-{% if recent_payments %}
-<div class="table-responsive">
-  <table class="data-table">
-    <thead>
-      <tr><th>Тип</th><th>Название</th><th>Сумма</th><th>За период</th><th>Оплачено</th><th>Кто</th></tr>
-    </thead>
-    <tbody>
-      {% for row in recent_payments %}
+<section class="panel" aria-labelledby="payments-title">
+  <div class="panel-head">
+    <h2 class="panel-title" id="payments-title">Последние платежи</h2>
+    <a class="panel-link" href="/payments">Вся история</a>
+  </div>
+  {% if recent_payments %}
+  <div class="table-wrap">
+    <table class="data-table data-table--compact">
+      <thead>
+        <tr><th>Тип</th><th>Название</th><th class="num">Сумма</th><th>За период</th><th>Оплачено</th><th>Кто</th></tr>
+      </thead>
+      <tbody>
+        {% for row in recent_payments %}
         <tr>
           <td>{{ row.type }}</td>
           <td>{{ row.name }}</td>
-          <td>{{ row.amount }}</td>
+          <td class="num">{{ row.amount }}</td>
           <td>{{ row.due_date }}</td>
           <td>{{ row.paid_date }}</td>
           <td>{{ row.who }}</td>
         </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-{% else %}
-<p>Платежей пока нет.</p>
-{% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty-text">Платежей пока нет</p>
+  {% endif %}
+</section>
 
-<h2>📌 Последние расходы</h2>
-{% if recent_expenses %}
-<div class="table-responsive">
-  <table class="data-table">
-    <thead>
-      <tr><th>Название</th><th>Сумма</th><th>Дата</th><th>Категория</th></tr>
-    </thead>
-    <tbody>
-      {% for row in recent_expenses %}
-        <tr>
-          <td>{{ row.name }}</td>
-          <td>{{ row.amount }}</td>
-          <td>{{ row.paid_date }}</td>
-          <td>{{ row.category }}</td>
-        </tr>
+<div class="dash-pair">
+  <section class="panel" aria-labelledby="reminders-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="reminders-title">Напоминания</h2>
+      {% if reminders_upcoming %}<a class="panel-link" href="/reminders">Все</a>{% endif %}
+    </div>
+    {% if reminders_upcoming %}
+    <ul class="entity-list">
+      {% for row in reminders_upcoming %}
+      <li class="entity-row entity-row--no-image">
+        <span class="entity-name">{{ row.title }}</span>
+        <span class="entity-meta">{{ row.schedule }} · {{ row.next_at }}</span>
+      </li>
       {% endfor %}
-    </tbody>
-  </table>
+    </ul>
+    {% else %}
+    <p class="empty-text">Напоминаний пока нет</p>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="expenses-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="expenses-title">Последние расходы</h2>
+      <a class="panel-link" href="/expenses">Все расходы</a>
+    </div>
+    {% if recent_expenses %}
+    <div class="table-wrap">
+      <table class="data-table data-table--compact">
+        <thead>
+          <tr><th>Название</th><th class="num">Сумма</th><th>Дата</th><th>Категория</th></tr>
+        </thead>
+        <tbody>
+          {% for row in recent_expenses %}
+          <tr>
+            <td>{{ row.name }}</td>
+            <td class="num">{{ row.amount }}</td>
+            <td>{{ row.paid_date }}</td>
+            <td>{{ row.category }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty-text">Расходов пока нет</p>
+    {% endif %}
+  </section>
 </div>
-{% else %}
-<p>Расходов пока нет.</p>
-{% endif %}
 {% endblock %}

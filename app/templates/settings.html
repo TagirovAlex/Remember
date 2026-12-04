@@ -1,133 +1,219 @@
 {% extends "base.html" %}
 {% import "helpers_macros.html" as helpers %}
+{% set raw_theme = (request.state.user.theme or 'ops') if request.state.user else 'ops' %}
+{% set current_theme = {'light': 'ops', 'dark': 'signal'}.get(raw_theme, raw_theme) %}
+{% set theme_names = {'ops': 'Ops-журнал', 'paper': 'Тихая бумага', 'signal': 'Приборная панель'} %}
+{% block title %}Настройки — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Настройки</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Система</p>
+    <h1>Настройки</h1>
+    <p class="page-meta">{{ 'Администратор' if is_admin else 'Личные настройки' }}</p>
+  </div>
 </div>
 {{ helpers.flashes(request) }}
 
 <div class="settings-grid">
   {% if is_admin %}
-  <div class="settings-section">
-    <h2>Telegram-бот</h2>
-    <div class="card bot-status">
-      <p>
-        Статус процесса:
+  <div class="settings-col">
+    <section class="panel" aria-labelledby="bot-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="bot-title">Telegram-бот</h2>
+        <span class="panel-meta">процесс и API</span>
+      </div>
+      <div class="status-line">
         {% if bot_status.error %}
-          <strong class="status-err">❌ Ошибка: {{ bot_status.error }}</strong>
+          <span class="status-dot is-err"></span>
+          <span class="status-label">Статус</span>
+          <strong class="status-err">Ошибка: {{ bot_status.error }}</strong>
         {% elif bot_status.running and bot_status.connected %}
-          <strong class="status-ok">✅ Запущен</strong>
+          <span class="status-dot is-ok"></span>
+          <span class="status-label">Статус</span>
+          <strong class="status-ok">Запущен</strong>
         {% elif bot_status.running %}
-          <strong class="status-neutral">⏳ Запускается…</strong>
+          <span class="status-dot is-accent"></span>
+          <span class="status-label">Статус</span>
+          <strong class="status-accent">Запускается…</strong>
         {% else %}
-          <strong class="status-neutral">⏹ Остановлен</strong>
+          <span class="status-dot"></span>
+          <span class="status-label">Статус</span>
+          <strong class="status-neutral">Остановлен</strong>
         {% endif %}
-      </p>
+      </div>
       {% if bot_status.connected and bot_status.bot_info %}
-        <p>
-          API:
-          <strong class="status-ok">✅ Online — @{{ bot_status.bot_info.username }} ({{ bot_status.bot_info.first_name }})</strong>
-        </p>
+      <div class="status-line">
+        <span class="status-dot is-ok"></span>
+        <span class="status-label">API</span>
+        <strong class="status-ok">Online — @{{ bot_status.bot_info.username }} ({{ bot_status.bot_info.first_name }})</strong>
+      </div>
       {% endif %}
       {% if not bot_status.token_configured %}
-        <p class="flash error">Токен не задан в окружении (BOT_TOKEN)</p>
+      <div class="flash flash--error" role="alert">
+        {{ helpers.icon('alert', 16) }}
+        <span>Токен не задан в окружении (BOT_TOKEN)</span>
+      </div>
       {% endif %}
-      <form class="inline" method="post" action="/settings/bot/start">
-        <button class="btn" type="submit" {% if bot_status.running %}disabled{% endif %}>▶️ Запустить</button>
-      </form>
-      <form class="inline" method="post" action="/settings/bot/stop">
-        <button class="btn btn-danger" type="submit" {% if not bot_status.running and not bot_status.error %}disabled{% endif %}>⏹ Остановить</button>
-      </form>
-    </div>
-  </div>
+      <div class="bot-actions">
+        <form method="post" action="/settings/bot/start">
+          <button class="btn" type="submit" {% if bot_status.running %}disabled{% endif %}>Запустить</button>
+        </form>
+        <form method="post" action="/settings/bot/stop">
+          <button class="btn btn--secondary" type="submit" {% if not bot_status.running and not bot_status.error %}disabled{% endif %}>Остановить</button>
+        </form>
+      </div>
+    </section>
 
-  <div class="settings-section">
-    <form method="post" action="/settings" class="form-card">
-      <h2>Параметры</h2>
-      {% for item in settings_items %}
-        {% if item.key not in ['bot_enabled', 'proxy_enabled', 'proxy_host', 'proxy_port', 'proxy_user', 'proxy_password'] %}
-          {% if item.type == 'bool' %}
-            <label class="checkbox-row">
+    <form method="post" action="/settings" class="panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Параметры</h2>
+        <span class="panel-meta">хранятся в базе</span>
+      </div>
+      <div class="form-grid">
+        {% for item in settings_items %}
+          {% if item.key not in ['bot_enabled', 'proxy_enabled', 'proxy_host', 'proxy_port', 'proxy_user', 'proxy_password'] %}
+            {% if item.type == 'bool' %}
+            <label class="check field--full">
               <input type="checkbox" name="{{ item.key }}" {% if item.value == 'true' %}checked{% endif %}>
               {{ item.description }}
             </label>
-          {% else %}
-            <label for="{{ item.key }}">{{ item.description }}</label>
-            {% if item.type == 'int' %}
-              <input type="number" id="{{ item.key }}" name="{{ item.key }}" value="{{ item.value }}">
-            {% elif item.type == 'time' %}
-              <input type="time" id="{{ item.key }}" name="{{ item.key }}" value="{{ item.value }}">
             {% else %}
-              <input type="text" id="{{ item.key }}" name="{{ item.key }}" value="{{ item.value }}">
+            <div class="field">
+              <label class="field-label" for="{{ item.key }}">{{ item.description }}</label>
+              {% if item.type == 'int' %}
+                <input type="number" id="{{ item.key }}" name="{{ item.key }}" value="{{ item.value }}">
+              {% elif item.type == 'time' %}
+                <input type="time" id="{{ item.key }}" name="{{ item.key }}" value="{{ item.value }}">
+              {% else %}
+                <input type="text" id="{{ item.key }}" name="{{ item.key }}" value="{{ item.value }}">
+              {% endif %}
+            </div>
             {% endif %}
           {% endif %}
-        {% endif %}
-      {% endfor %}
-
-      <h2>SOCKS5-прокси</h2>
-      <div class="card">
-        <label class="checkbox-row">
-          <input type="checkbox" name="proxy_enabled" {% if proxy['proxy_enabled'] == 'true' %}checked{% endif %}>
-          Прокси включён
-        </label>
-        <label for="proxy_host">Хост прокси</label>
-        <input type="text" id="proxy_host" name="proxy_host" value="{{ proxy['proxy_host'] }}">
-        <label for="proxy_port">Порт прокси</label>
-        <input type="number" id="proxy_port" name="proxy_port" value="{{ proxy['proxy_port'] }}" placeholder="1080">
-        <label for="proxy_user">Логин прокси</label>
-        <input type="text" id="proxy_user" name="proxy_user" value="{{ proxy['proxy_user'] }}">
-        <label for="proxy_password">Пароль прокси</label>
-        <input type="password" id="proxy_password" name="proxy_password" value="" placeholder="оставить текущий" autocomplete="new-password">
-        <p class="card-note">Используется только для Telegram-бота; применится при следующем запуске бота</p>
+        {% endfor %}
       </div>
 
-      <button class="btn" type="submit">Сохранить</button>
+      <div class="form-section">
+        <p class="form-section-title">SOCKS5-прокси</p>
+        <div class="form-grid">
+          <label class="check field--full">
+            <input type="checkbox" name="proxy_enabled" {% if proxy['proxy_enabled'] == 'true' %}checked{% endif %}>
+            Прокси включён
+          </label>
+          <div class="field">
+            <label class="field-label" for="proxy_host">Хост прокси</label>
+            <input type="text" id="proxy_host" name="proxy_host" value="{{ proxy['proxy_host'] }}">
+          </div>
+          <div class="field">
+            <label class="field-label" for="proxy_port">Порт прокси</label>
+            <input type="number" id="proxy_port" name="proxy_port" value="{{ proxy['proxy_port'] }}" placeholder="1080">
+          </div>
+          <div class="field">
+            <label class="field-label" for="proxy_user">Логин прокси</label>
+            <input type="text" id="proxy_user" name="proxy_user" value="{{ proxy['proxy_user'] }}">
+          </div>
+          <div class="field">
+            <label class="field-label" for="proxy_password">Пароль прокси</label>
+            <input type="password" id="proxy_password" name="proxy_password" value="" placeholder="оставить текущий" autocomplete="new-password">
+          </div>
+        </div>
+        <p class="settings-note">Используется только для Telegram-бота; применится при следующем запуске бота</p>
+      </div>
+
+      <div class="form-actions">
+        <button class="btn" type="submit">Сохранить</button>
+      </div>
     </form>
   </div>
   {% endif %}
 
-  <div class="settings-section">
-    <h2>Telegram</h2>
-    <div class="card">
+  <div class="settings-col">
+    <section class="panel" aria-labelledby="appearance-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="appearance-title">Оформление</h2>
+        <span class="panel-meta" data-theme-current>{{ theme_names.get(current_theme, current_theme) }}</span>
+      </div>
+      {{ helpers.theme_picker(current_theme) }}
+    </section>
+
+    <section class="panel" aria-labelledby="telegram-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="telegram-title">Telegram</h2>
+        <span class="panel-meta">{{ 'подтверждено' if telegram.confirmed else 'не подтверждено' if telegram.telegram_id else 'не привязано' }}</span>
+      </div>
       {% if telegram.telegram_id %}
-        <p>
-          Привязано к <strong>{{ telegram.telegram_id }}</strong>
-          {% if telegram.confirmed %}(подтверждено){% else %}— ожидает подтверждения{% endif %}
-        </p>
+        <p class="mb-12">Привязано к <strong>{{ telegram.telegram_id }}</strong>{% if telegram.confirmed %} — подтверждено{% else %} — ожидает подтверждения{% endif %}</p>
         {% if not telegram.confirmed %}
-          <p class="flash error">Ожидает подтверждения — нажмите «Подтвердить» в Telegram</p>
+          <div class="flash flash--error" role="alert">
+            {{ helpers.icon('alert', 16) }}
+            <span>Ожидает подтверждения — нажмите «Подтвердить» в Telegram</span>
+          </div>
         {% endif %}
-        <form class="inline" method="post" action="/settings/telegram">
+        <form class="inline-form" method="post" action="/settings/telegram">
           <input type="hidden" name="telegram_id" value="">
-          <button class="btn btn-danger" type="submit">Отвязать</button>
+          <button class="btn btn--danger btn--sm" type="submit">Отвязать</button>
         </form>
       {% else %}
-        <p>Не привязано.</p>
+        <p class="empty-text">Не привязано</p>
       {% endif %}
-      <form method="post" action="/settings/telegram" class="form-card">
-        <label for="telegram_id">Ваш Telegram ID (число)</label>
-        <input type="number" id="telegram_id" name="telegram_id" min="1" step="1" placeholder="например 123456789">
-        <small class="field-hint">
-          Как узнать свой ID:<br>
-          1) откройте в Telegram бота <a href="https://t.me/userinfobot" target="_blank" rel="noopener">@userinfobot</a> и нажмите Start;<br>
-          2) он пришлёт ваш числовой ID — скопируйте его сюда.
-        </small>
-        <button class="btn" type="submit">Привязать</button>
-      </form>
-    </div>
-  </div>
 
-  <div class="settings-section">
-    <h2>Сменить мой пароль</h2>
-    <form method="post" action="/settings/password" class="form-card">
-      <label for="old-password">Текущий пароль</label>
-      <input type="password" id="old-password" name="old" required>
-      <label for="new-password">Новый пароль</label>
-      <input type="password" id="new-password" name="new" required>
-      <label for="confirm-password">Повтор нового пароля</label>
-      <input type="password" id="confirm-password" name="confirm" required>
-      <button class="btn" type="submit">Сменить пароль</button>
-    </form>
+      <form method="post" action="/settings/telegram" class="form-section">
+        <div class="field">
+          <label class="field-label" for="telegram_id">Ваш Telegram ID (число)</label>
+          <input type="number" id="telegram_id" name="telegram_id" min="1" step="1" placeholder="например 123456789">
+          <small class="field-hint">
+            Как узнать свой ID:<br>
+            1) откройте в Telegram бота <a href="https://t.me/userinfobot" target="_blank" rel="noopener">@userinfobot</a> и нажмите Start;<br>
+            2) он пришлёт ваш числовой ID — скопируйте его сюда.
+          </small>
+        </div>
+        <div class="form-actions">
+          <button class="btn" type="submit">Привязать</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="password-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="password-title">Сменить мой пароль</h2>
+      </div>
+      <form method="post" action="/settings/password">
+        <div class="form-grid">
+          <div class="field field--full">
+            <label class="field-label" for="old-password">Текущий пароль</label>
+            <input type="password" id="old-password" name="old" required>
+          </div>
+          <div class="field">
+            <label class="field-label" for="new-password">Новый пароль</label>
+            <input type="password" id="new-password" name="new" required>
+          </div>
+          <div class="field">
+            <label class="field-label" for="confirm-password">Повтор нового пароля</label>
+            <input type="password" id="confirm-password" name="confirm" required>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="btn" type="submit">Сменить пароль</button>
+        </div>
+      </form>
+    </section>
+
+    {% if twofactor is defined %}
+    <section class="panel" aria-labelledby="twofactor-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="twofactor-title">Двухфакторная защита</h2>
+        <span class="panel-meta">{{ 'включена' if twofactor.enabled else 'выключена' }}</span>
+      </div>
+      <p class="mb-12">Код из приложения при входе в журнал</p>
+      {% if twofactor.enabled %}
+        <a class="btn btn--secondary btn--sm" href="/settings/2fa">Управление</a>
+      {% else %}
+        <form method="post" action="/settings/2fa/setup">
+          <button class="btn btn--secondary btn--sm" type="submit">Настроить</button>
+        </form>
+      {% endif %}
+    </section>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

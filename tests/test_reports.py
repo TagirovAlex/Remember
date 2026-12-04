@@ -114,7 +114,9 @@ async def _setup_month_data(session_factory, ref_month: date):
         )
         sess.add_all([s1, s2, sub])
         await sess.commit()
-        await sess.refresh(s1); await sess.refresh(s2); await sess.refresh(sub)
+        await sess.refresh(s1)
+        await sess.refresh(s2)
+        await sess.refresh(sub)
 
         payment_data = [
             ("server", s1.id, 12000, date(2026, 9, 15), date(2026, 9, 15)),
@@ -189,7 +191,8 @@ async def test_monthly_report_top_providers(session):
                 period="monthly", next_due=date(2026, 10, 1), owner_id=1, is_active=True)
     session.add_all([s1, s2])
     await session.commit()
-    await session.refresh(s1); await session.refresh(s2)
+    await session.refresh(s1)
+    await session.refresh(s2)
     session.add(Payment(target_type="server", target_id=s1.id, amount_rub=10000, due_date=date(2026, 9, 15), paid_date=now))
     session.add(Payment(target_type="server", target_id=s2.id, amount_rub=1000, due_date=date(2026, 9, 15), paid_date=now))
     await session.commit()
@@ -263,7 +266,8 @@ async def test_period_report_basic_totals(session):
                 period="monthly", next_due=date(2026, 10, 1), owner_id=1, is_active=True)
     session.add_all([s1, s2])
     await session.commit()
-    await session.refresh(s1); await session.refresh(s2)
+    await session.refresh(s1)
+    await session.refresh(s2)
 
     # One payment per server within range
     session.add(Payment(target_type="server", target_id=s1.id, amount_rub=5000,

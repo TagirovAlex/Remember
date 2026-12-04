@@ -1,83 +1,248 @@
+{% macro icon(name, size=18) -%}
+<svg class="icon" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  {%- if name == 'dashboard' -%}
+  <rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>
+  {%- elif name == 'server' -%}
+  <rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>
+  {%- elif name == 'subscription' -%}
+  <path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
+  {%- elif name == 'bell' -%}
+  <path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>
+  {%- elif name == 'card' -%}
+  <rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>
+  {%- elif name == 'chart' -%}
+  <path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>
+  {%- elif name == 'users' -%}
+  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+  {%- elif name == 'database' -%}
+  <ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>
+  {%- elif name == 'settings' -%}
+  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>
+  {%- elif name == 'logout' -%}
+  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>
+  {%- elif name == 'plus' -%}
+  <path d="M5 12h14"/><path d="M12 5v14"/>
+  {%- elif name == 'arrow-left' -%}
+  <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
+  {%- elif name == 'download' -%}
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>
+  {%- elif name == 'trash' -%}
+  <path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+  {%- elif name == 'pencil' -%}
+  <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>
+  {%- elif name == 'check' -%}
+  <path d="M20 6 9 17l-5-5"/>
+  {%- elif name == 'alert' -%}
+  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>
+  {%- elif name == 'menu' -%}
+  <path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>
+  {%- elif name == 'shield' -%}
+  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>
+  {%- elif name == 'wallet' -%}
+  <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3v4a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V5"/><path d="M3 5v14a2 2 0 0 0 2 2h15"/>
+  {%- elif name == 'external' -%}
+  <path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+  {%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro plural(n, one, few, many) -%}
+{{ n }} {% if n % 10 == 1 and n % 100 != 11 %}{{ one }}{% elif 2 <= n % 10 <= 4 and not (12 <= n % 100 <= 14) %}{{ few }}{% else %}{{ many }}{% endif %}
+{%- endmacro %}
+
 {% macro flashes(request) %}
   {% set msg = request.query_params.get('msg') %}
   {% set error = request.query_params.get('error') %}
-  {% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% if msg or error %}
+  <div class="flash-stack">
+    {% if msg %}
+    <div class="flash" role="status">
+      {{ icon('check', 16) }}
+      <span>{{ msg }}</span>
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="flash flash--error" role="alert">
+      {{ icon('alert', 16) }}
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
 {% endmacro %}
 
-{% macro pay_button(target_type, target_id, next_url) %}
-<form class="inline" method="post" action="/{{ target_type }}s/{{ target_id }}/pay">
+{% macro pay_button(target_type, target_id, next_url, icon_only=false) %}
+<form class="inline-form" method="post" action="/{{ target_type }}s/{{ target_id }}/pay">
   <input type="hidden" name="next" value="{{ next_url }}">
-  <button class="btn btn-sm" type="submit">Оплачено ✓</button>
+  {% if icon_only %}
+  <button class="btn btn--sm btn-pay btn--icon" type="submit" title="Оплачено" aria-label="Оплачено">{{ icon('check', 16) }}</button>
+  {% else %}
+  <button class="btn btn--sm btn-pay" type="submit">{{ icon('check', 16) }}Оплачено</button>
+  {% endif %}
 </form>
 {% endmacro %}
 
 {% macro entity_table(columns, rows, edit_url, next_url) %}
   {% if rows %}
-    <div class="table-responsive">
-      <table class="data-table">
-        <thead>
-          <tr>
-            {% for col in columns %}<th>{{ col.label }}</th>{% endfor %}
-            <th>Действия</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-            <tr>
-              {% for col in columns %}
-                <td>
-                  {% if col.key == 'image' %}
-                    {% if row.image %}<img class="entity-thumb" src="{{ row.image }}" alt="">{% else %}—{% endif %}
-                  {% elif col.key == 'panel_url' and row.get('panel_url') %}
-                    <a href="{{ row.panel_url }}" target="_blank" rel="noopener">открыть</a>
-                  {% else %}
-                    {{ row.get(col.key, '') }}
-                  {% endif %}
-                </td>
-              {% endfor %}
-              <td class="actions">
-                {% if row.get('pay') and row.get('target_type') %}
-                  {{ pay_button(row.target_type, row.id, next_url) }}
-                {% endif %}
-                <a class="btn btn-secondary btn-sm" href="{{ edit_url }}/{{ row.id }}/edit">Изменить</a>
-                <form class="inline" method="post" action="{{ edit_url }}/{{ row.id }}/delete">
-                  <button class="btn btn-danger btn-sm" type="submit">Удалить</button>
-                </form>
-              </td>
-            </tr>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          {% for col in columns %}<th>{{ col.label }}</th>{% endfor %}
+          <th>Действия</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          {% for col in columns %}
+          <td class="cell-{{ col.key }} {{ 'num' if col.key == 'amount' else '' }}">
+            {% if col.key == 'image' %}
+              {% if row.image %}<img class="table-thumb" src="{{ row.image }}" alt="">{% else %}—{% endif %}
+            {% elif col.key == 'panel_url' %}
+              {% if row.get('panel_url') %}
+                <a href="{{ row.panel_url }}" target="_blank" rel="noopener">открыть</a>
+              {% else %}
+                —
+              {% endif %}
+            {% else %}
+              {{ row.get(col.key, '') }}
+            {% endif %}
+          </td>
           {% endfor %}
-        </tbody>
-      </table>
-    </div>
+          <td class="actions">
+            <div class="row-actions">
+              {% if row.get('pay') and row.get('target_type') %}
+                {{ pay_button(row.target_type, row.id, next_url, icon_only=true) }}
+              {% endif %}
+              <a class="btn btn--secondary btn--sm btn--icon" href="{{ edit_url }}/{{ row.id }}/edit"
+                 title="Изменить" aria-label="Изменить">{{ icon('pencil', 16) }}</a>
+              <form class="inline-form" method="post" action="{{ edit_url }}/{{ row.id }}/delete">
+                <button class="btn btn--danger btn--sm btn--icon" type="submit"
+                        title="Удалить" aria-label="Удалить">{{ icon('trash', 16) }}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-    <p>Пока нет записей.</p>
+  <div class="empty">
+    {{ icon('card', 18) }}
+    <p class="empty-title">Пока нет записей</p>
+    <p class="empty-text">Добавьте первую запись, чтобы она появилась в журнале</p>
+  </div>
   {% endif %}
 {% endmacro %}
 
 {% macro mini_table(rows, next_url) %}
   {% if rows %}
-    <div class="table-responsive">
-      <table class="data-table">
-        <thead>
-          <tr><th>Название</th><th>Сумма</th><th>Оплата до</th><th></th></tr>
-        </thead>
-        <tbody>
-          {% for row in rows %}
-            <tr>
-              <td>
-                {% if row.image %}<img class="entity-thumb" src="{{ row.image }}" alt="">{% endif %}
-                {{ row.name }}
-              </td>
-              <td>{{ row.amount_rub|money }}</td>
-              <td>{{ row.next_due }}</td>
-              <td class="actions">{{ pay_button(row.target_type, row.target_id, next_url) }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+  <ul class="entity-list">
+    {% for row in rows %}
+    <li class="entity-row {{ '' if row.image else 'entity-row--no-image' }} {{ 'entity-row--pay' if row.pay and row.target_type else '' }}">
+      {% if row.image %}<img class="entity-thumb" src="{{ row.image }}" alt="">{% endif %}
+      <span class="entity-name">{{ row.name }}</span>
+      <span class="entity-date">{{ row.next_due }}</span>
+      <span class="entity-amount">
+        {% if row.amount_rub is defined and row.amount_rub is not none %}{{ row.amount_rub|money }}{% else %}{{ row.amount }}{% endif %}
+      </span>
+      {% if row.pay and row.target_type %}
+        {{ pay_button(row.target_type, row.target_id, next_url) }}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
   {% else %}
-    <p>—</p>
+  <p class="empty-text">—</p>
+  {% endif %}
+{% endmacro %}
+
+{% macro event_list(rows, next_url, emphasize_first=false) %}
+  <ul class="timeline-list">
+    {% for row in rows %}
+    <li class="timeline-item {{ 'is-nearest' if emphasize_first and loop.first else '' }}">
+      <time class="timeline-date" datetime="{{ row.next_due.isoformat() }}">{{ row.next_due.strftime('%d.%m') }}</time>
+      <span class="timeline-axis" aria-hidden="true"><span class="timeline-dot"></span></span>
+      <div class="timeline-body">
+        <span class="timeline-name">{{ row.name }}</span>
+        <span class="timeline-meta">{{ 'Сервер' if row.target_type == 'server' else 'Подписка' }}</span>
+      </div>
+      <div class="timeline-side">
+        <span class="timeline-amount">{{ row.amount_rub|money }}</span>
+        {% if row.target_type == 'server' or row.target_type == 'subscription' %}
+          {{ pay_button(row.target_type, row.target_id, next_url, icon_only=true) }}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
+{% macro reminder_timeline(rows, emphasize_first=false) %}
+  <ul class="reminder-list">
+    {% for row in rows %}
+    {% set parts = row.next_at.split(' ') if row.next_at and row.next_at != '—' else [] %}
+    <li class="reminder-row {{ 'is-nearest' if emphasize_first and loop.first else '' }} {{ '' if row.is_active else 'is-paused' }}">
+      <span class="reminder-when">
+        {% if parts %}
+          <span class="reminder-time">{{ parts[1] }}</span>
+          <span class="reminder-date">{{ parts[0] }}</span>
+        {% else %}
+          <span class="reminder-time">—</span>
+        {% endif %}
+      </span>
+      <span class="timeline-axis" aria-hidden="true"><span class="timeline-dot"></span></span>
+      <div class="reminder-body">
+        <div class="reminder-title">
+          <h3>{{ row.title }}</h3>
+          <span class="badge {{ 'is-active' if row.is_active else '' }}">{{ row.status }}</span>
+        </div>
+        <span class="reminder-meta">{{ row.schedule }}{% if row.notes %} · {{ row.notes }}{% endif %}</span>
+      </div>
+      <div class="reminder-actions">
+        <a class="btn btn--secondary btn--sm" href="/reminders/{{ row.id }}/edit">Изменить</a>
+        <form class="inline-form" method="post" action="/reminders/{{ row.id }}/toggle">
+          <button class="btn btn--ghost btn--sm" type="submit">{{ 'Остановить' if row.is_active else 'Включить' }}</button>
+        </form>
+        <form class="inline-form" method="post" action="/reminders/{{ row.id }}/delete">
+          <button class="btn btn--danger btn--sm" type="submit">Удалить</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
+{% macro theme_picker(current, compact=false) %}
+  {% set current = {'light': 'ops', 'dark': 'signal'}.get(current or 'ops', current or 'ops') %}
+  {% if compact %}
+  <div class="theme-picker theme-picker--compact">
+    <label class="theme-picker-label" for="theme-select">Оформление</label>
+    <select class="theme-select" id="theme-select" data-theme-select aria-label="Тема оформления">
+      <option value="ops" {% if current == 'ops' %}selected{% endif %}>Ops-журнал</option>
+      <option value="paper" {% if current == 'paper' %}selected{% endif %}>Тихая бумага</option>
+      <option value="signal" {% if current == 'signal' %}selected{% endif %}>Приборная панель</option>
+    </select>
+  </div>
+  {% else %}
+  {% set options = [
+    ('ops', 'Ops-журнал', 'Графит и латунь'),
+    ('paper', 'Тихая бумага', 'Бумага и чернила'),
+    ('signal', 'Приборная панель', 'Тёмный пульт')
+  ] %}
+  <div class="theme-picker theme-picker--full" role="group" aria-label="Тема оформления">
+    {% for value, label, description in options %}
+    <button class="theme-choice {{ 'is-active' if current == value else '' }}" type="button"
+            data-theme-option="{{ value }}" aria-pressed="{{ 'true' if current == value else 'false' }}">
+      <span class="theme-swatch theme-swatch--{{ value }}" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="theme-choice-text">
+        <span class="theme-choice-name">{{ label }}</span>
+        <span class="theme-choice-desc">{{ description }}</span>
+      </span>
+    </button>
+    {% endfor %}
+  </div>
   {% endif %}
 {% endmacro %}

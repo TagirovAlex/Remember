@@ -1,5 +1,24 @@
 <!doctype html>
-<html lang="ru" data-theme="{{ request.state.user.theme if request.state.user else 'light' }}">
+{% import "helpers_macros.html" as helpers %}
+{% set user = request.state.user %}
+{% set raw_theme = (user.theme or 'ops') if user else 'ops' %}
+{% set theme = {'light': 'ops', 'dark': 'signal'}.get(raw_theme, raw_theme) %}
+{% macro nav_item(path, href, label, icon_name, exact=false) -%}
+  {% set active = (path == href) if exact else path.startswith(href) %}
+  <a class="nav-link {{ 'is-active' if active }}" href="{{ href }}"{% if active %} aria-current="page"{% endif %}>
+    {{ helpers.icon(icon_name, 18) }}<span>{{ label }}</span>
+  </a>
+{%- endmacro %}
+{% macro brand() -%}
+  <a class="brand" href="/">
+    <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="brand-text">
+      <span class="brand-name">Remember</span>
+      <span class="brand-sub">операционный журнал</span>
+    </span>
+  </a>
+{%- endmacro %}
+<html lang="ru" data-theme="{{ theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,45 +27,68 @@
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
-<body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="brand" href="/">Remember</a>
-      {% block nav %}
-        {% if request.state.user %}
-          {% set path = request.url.path %}
-          <nav class="nav">
-            <a class="nav-link {{ 'active' if path == '/' else '' }}" href="/">Дашборд</a>
-            <a class="nav-link {{ 'active' if path.startswith('/servers') else '' }}" href="/servers">Серверы</a>
-            <a class="nav-link {{ 'active' if path.startswith('/subscriptions') else '' }}" href="/subscriptions">Подписки</a>
-            <a class="nav-link {{ 'active' if path.startswith('/expenses') else '' }}" href="/expenses">Расходы</a>
-            <a class="nav-link {{ 'active' if path.startswith('/payments') else '' }}" href="/payments">Платежи</a>
-            <a class="nav-link {{ 'active' if path.startswith('/reports') else '' }}" href="/reports">Отчёты</a>
-            {% if request.state.user.role == 'admin' %}
-              <a class="nav-link {{ 'active' if path.startswith('/users') else '' }}" href="/users">Пользователи</a>
-              <a class="nav-link {{ 'active' if path.startswith('/backups') else '' }}" href="/backups">Бэкапы</a>
-            {% endif %}
-            <a class="nav-link {{ 'active' if path.startswith('/settings') else '' }}" href="/settings">Настройки</a>
-          </nav>
-          <div class="nav-actions">
-            <span class="nav-user">{{ request.state.user.username }}</span>
-            <button type="button" class="theme-toggle" data-current-theme="{{ request.state.user.theme }}">
-              {% if request.state.user.theme == 'dark' %}☀️ Светлая{% else %}🌙 Тёмная{% endif %}
-            </button>
-            <form class="inline" method="post" action="/logout">
-              <button type="submit" class="nav-link nav-logout">Выход</button>
-            </form>
-          </div>
-        {% else %}
-          <nav class="nav">
-            <a class="nav-link" href="/register">Регистрация</a>
-          </nav>
+<body class="{{ 'has-app' if user else 'is-auth' }}">
+{% if user %}
+<div class="app-shell">
+  <button type="button" class="nav-scrim" data-nav-close aria-label="Закрыть меню" tabindex="-1"></button>
+  <aside class="sidebar" id="sidebar" data-sidebar>
+    {{ brand() }}
+    {% set path = request.url.path %}
+    <nav class="side-nav" aria-label="Основная навигация">
+      <div class="nav-section">
+        <p class="nav-label">Учёт</p>
+        {{ nav_item(path, '/', 'Дашборд', 'dashboard', exact=true) }}
+        {{ nav_item(path, '/servers', 'Серверы', 'server') }}
+        {{ nav_item(path, '/subscriptions', 'Подписки', 'subscription') }}
+        {{ nav_item(path, '/expenses', 'Расходы', 'card') }}
+        {{ nav_item(path, '/reminders', 'Напоминания', 'bell') }}
+      </div>
+      <div class="nav-section">
+        <p class="nav-label">Финансы</p>
+        {{ nav_item(path, '/payments', 'Платежи', 'wallet') }}
+        {{ nav_item(path, '/reports', 'Отчёты', 'chart') }}
+      </div>
+      <div class="nav-section">
+        <p class="nav-label">Система</p>
+        {% if user.role == 'admin' %}
+          {{ nav_item(path, '/users', 'Пользователи', 'users') }}
+          {{ nav_item(path, '/backups', 'Бэкапы', 'database') }}
         {% endif %}
-      {% endblock %}
+        {{ nav_item(path, '/settings', 'Настройки', 'settings') }}
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="side-user">
+        <span class="side-user-name">{{ user.username }}</span>
+        <span class="side-user-role">{{ 'Администратор' if user.role == 'admin' else 'Пользователь' }}</span>
+      </div>
+      {{ helpers.theme_picker(theme, compact=true) }}
+      <form method="post" action="/logout">
+        <button class="sidebar-logout" type="submit">{{ helpers.icon('logout', 18) }}Выход</button>
+      </form>
     </div>
+  </aside>
+  <div class="app-body">
+    <header class="mobile-bar">
+      <button type="button" class="menu-toggle" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Открыть меню">
+        {{ helpers.icon('menu', 18) }}
+      </button>
+      {{ brand() }}
+    </header>
+{% else %}
+<div class="auth-shell">
+  <header class="auth-top">
+    {{ brand() }}
   </header>
-  <main>
+{% endif %}
+  <main class="{{ 'app-main' if user else 'auth-main' }}">
     {% block content %}{% endblock %}
   </main>
+{% if user %}
+  </div>
+</div>
+{% else %}
+</div>
+{% endif %}
 </body>
 </html>

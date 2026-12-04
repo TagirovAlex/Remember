@@ -1,124 +1,140 @@
 {% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Финансовые отчёты — Remember{% endblock %}
 {% block content %}
-<div class="page-header">
-  <h1>Финансовые отчёты</h1>
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Финансы</p>
+    <h1>Финансовые отчёты</h1>
+    <p class="page-meta">Оплаты, категории и прогноз по периоду</p>
+  </div>
 </div>
+{{ helpers.flashes(request) }}
 
-<form method="post" id="report-form" style="margin-bottom:24px;">
-  <input type="hidden" name="action" id="action-field" value="current_month">
-  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-    <button type="button" class="btn btn-secondary" id="btn-current" onclick="showCurrent()">Этот месяц</button>
-    <button type="button" class="btn btn-secondary" id="btn-custom" onclick="showCustom()">Произвольный период</button>
+<form method="post" id="report-form" class="form-panel report-form" data-mode="{{ mode or 'current_month' }}">
+  <input type="hidden" name="action" id="action-field" value="{{ 'custom_period' if mode == 'custom_period' else 'current_month' }}">
+
+  <div class="segmented" role="group" aria-label="Период отчёта">
+    <button type="button" class="segment {{ 'is-active' if mode != 'custom_period' else '' }}"
+            id="btn-current" data-report-mode="current_month" data-report-action="showCurrent"
+            aria-pressed="{{ 'true' if mode != 'custom_period' else 'false' }}">Этот месяц</button>
+    <button type="button" class="segment {{ 'is-active' if mode == 'custom_period' else '' }}"
+            id="btn-custom" data-report-mode="custom_period" data-report-action="showCustom"
+            aria-pressed="{{ 'true' if mode == 'custom_period' else 'false' }}">Произвольный период</button>
   </div>
-  <div id="period-current" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-    <label for="month">Период (YYYY-MM):</label>
-    <input type="month" id="month" name="month" value="{{ default_month }}"
-           style="padding:6px 10px;border:1px solid var(--border);border-radius:4px;background:var(--input-bg);color:var(--text);font-size:14px;width:auto;min-width:160px;">
-    <button type="submit" class="btn">Генерировать</button>
-  </div>
-  <div id="period-custom" style="display:none;align-items:center;gap:12px;flex-wrap:wrap;">
-    <label for="start_date">С:</label>
-    <input type="date" id="start_date" name="start_date"
-           style="padding:6px 10px;border:1px solid var(--border);border-radius:4px;background:var(--input-bg);color:var(--text);font-size:14px;width:auto;min-width:150px;">
-    <label for="end_date">По:</label>
-    <input type="date" id="end_date" name="end_date"
-           style="padding:6px 10px;border:1px solid var(--border);border-radius:4px;background:var(--input-bg);color:var(--text);font-size:14px;width:auto;min-width:150px;">
-    <button type="submit" class="btn">Генерировать</button>
+
+  <div class="report-controls">
+    <div class="period-panel" data-report-period="current_month" {% if mode == 'custom_period' %}hidden{% endif %}>
+      <div class="field">
+        <label class="field-label" for="month">Месяц</label>
+        <input type="month" id="month" name="month" value="{{ default_month[:7] if default_month else '' }}">
+      </div>
+      <button type="submit" class="btn">Генерировать</button>
+    </div>
+
+    <div class="period-panel" data-report-period="custom_period" {% if mode != 'custom_period' %}hidden{% endif %}>
+      <div class="field">
+        <label class="field-label" for="start_date">С</label>
+        <input type="date" id="start_date" name="start_date">
+      </div>
+      <div class="field">
+        <label class="field-label" for="end_date">По</label>
+        <input type="date" id="end_date" name="end_date">
+      </div>
+      <button type="submit" class="btn">Генерировать</button>
+    </div>
   </div>
 </form>
 
-<script>
-(function() {
-  var m = '{{ default_month }}';
-  if (m) {
-    document.getElementById('month').value = m;
-  }
-})();
-
-function showCurrent() {
-  document.getElementById('btn-current').classList.add('active');
-  document.getElementById('btn-custom').classList.remove('active');
-  document.getElementById('period-current').style.display = 'flex';
-  document.getElementById('period-custom').style.display = 'none';
-  document.getElementById('action-field').value = 'current_month';
-  document.getElementById('month').disabled = false;
-  document.getElementById('start_date').disabled = true;
-  document.getElementById('end_date').disabled = true;
-}
-
-function showCustom() {
-  document.getElementById('btn-current').classList.remove('active');
-  document.getElementById('btn-custom').classList.add('active');
-  document.getElementById('period-current').style.display = 'none';
-  document.getElementById('period-custom').style.display = 'flex';
-  document.getElementById('action-field').value = 'custom_period';
-  document.getElementById('month').disabled = true;
-  document.getElementById('start_date').disabled = false;
-  document.getElementById('end_date').disabled = false;
-}
-
-showCurrent();
-</script>
+{% if not report %}
+<div class="empty report-empty">
+  {{ helpers.icon('chart', 18) }}
+  <p class="empty-title">Отчёт ещё не сформирован</p>
+  <p class="empty-text">Выберите месяц или период и нажмите «Генерировать»</p>
+</div>
+{% endif %}
 
 {% if report %}
-<div style="margin-top:8px;">
-  <section class="cards" style="margin-bottom:28px;">
-    <div class="card">
-      <div class="card-label">{{ report.period_label or 'Итого' }}</div>
-      <div class="card-value">{{ report.total_paid|money }}</div>
+<div class="report-results">
+  <section class="panel">
+    <div class="report-total">
+      <div>
+        <p class="report-total-label">{{ report.period_label or 'Итого за период' }}</p>
+        <p class="report-total-value">{{ report.total_paid|money }}</p>
+      </div>
     </div>
   </section>
 
-  <div class="card">
-    <div class="card-label">Разбивка по типу</div>
-    <div class="table-responsive">
-      <table class="data-table">
+  <section class="panel" aria-labelledby="split-title">
+    <div class="panel-head">
+      <h2 class="panel-title" id="split-title">Разбивка по типу</h2>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table data-table--compact">
         <thead>
-          <tr><th>Тип</th><th>Сумма</th><th>Кол-во операций</th></tr>
+          <tr><th>Тип</th><th class="num">Сумма</th><th class="num">Кол-во операций</th></tr>
         </thead>
         <tbody>
           <tr>
             <td>Серверы и подписки</td>
-            <td>{{ report.by_type.server_subscription.sum|money }}</td>
-            <td>{{ report.by_type.server_subscription.count }}</td>
+            <td class="num">{{ report.by_type.server_subscription.sum|money }}</td>
+            <td class="num">{{ report.by_type.server_subscription.count }}</td>
           </tr>
           <tr>
             <td>Разовые расходы</td>
-            <td>{{ report.by_type.expense.sum|money }}</td>
-            <td>{{ report.by_type.expense.count }}</td>
+            <td class="num">{{ report.by_type.expense.sum|money }}</td>
+            <td class="num">{{ report.by_type.expense.count }}</td>
           </tr>
         </tbody>
       </table>
     </div>
-  </div>
+  </section>
 
-  {% if report.top_providers %}
-  <div class="card">
-    <div class="card-label">Топ провайдеров</div>
-    <ol style="margin:12px 0 0;padding-left:24px;line-height:1.8;">
-      {% for p in report.top_providers %}
-        <li>{{ p.provider }} — {{ p.sum|money }} ({{ p.count }} плат{{ 'ежа' if 11 <= p.count % 100 <= 19 else 'еж' if p.count % 10 == 1 else 'ежа' if 2 <= p.count % 10 <= 4 else 'ежей' }})</li>
-      {% endfor %}
-    </ol>
-  </div>
-  {% endif %}
+  <div class="dash-pair">
+    {% if report.top_providers %}
+    <section class="panel" aria-labelledby="providers-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="providers-title">Топ провайдеров</h2>
+      </div>
+      <ol class="rank-list">
+        {% for p in report.top_providers %}
+        <li class="rank-row">
+          <span class="rank-index">{{ loop.index }}</span>
+          <span class="rank-name">{{ p.provider }} <span class="muted">· {{ helpers.plural(p.count, 'платёж', 'платежа', 'платежей') }}</span></span>
+          <span class="rank-value">{{ p.sum|money }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
 
-  {% if report.top_categories %}
-  <div class="card">
-    <div class="card-label">Топ категорий расходов</div>
-    <ol style="margin:12px 0 0;padding-left:24px;line-height:1.8;">
-      {% for c in report.top_categories %}
-        <li>{{ c.category }} — {{ c.sum|money }}</li>
-      {% endfor %}
-    </ol>
+    {% if report.top_categories %}
+    <section class="panel" aria-labelledby="categories-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="categories-title">Топ категорий расходов</h2>
+      </div>
+      <ol class="rank-list">
+        {% for c in report.top_categories %}
+        <li class="rank-row">
+          <span class="rank-index">{{ loop.index }}</span>
+          <span class="rank-name">{{ c.category }}</span>
+          <span class="rank-value">{{ c.sum|money }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
   </div>
-  {% endif %}
 
   {% if report.forecast_remaining > 0 %}
-  <div class="card">
-    <div class="card-label">Прогноз до конца периода</div>
-    <div class="card-value" style="font-size:24px;">{{ report.forecast_remaining|money }} ₽</div>
-  </div>
+  <section class="panel" aria-labelledby="forecast-title">
+    <div class="report-total">
+      <div>
+        <p class="report-total-label" id="forecast-title">Прогноз до конца периода</p>
+        <p class="report-total-value">{{ report.forecast_remaining|money }}</p>
+      </div>
+    </div>
+  </section>
   {% endif %}
 </div>
 {% endif %}
