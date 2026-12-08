@@ -127,6 +127,23 @@ async def test_delete_actions_require_confirmation(client, session_factory):
     assert 'data-confirm="Удалить запись' in response.text
 
 
+async def test_server_list_rows_link_to_edit_card(client, session_factory):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+        admin_id = admin.id
+    server_id = await _add_server_owned(
+        session_factory, "clickable", admin_id, panel_url="https://panel.example.com"
+    )
+
+    await _login(client)
+    response = await client.get("/servers")
+
+    assert response.status_code == 200
+    assert f'data-href="/servers/{server_id}/edit"' in response.text
+    assert f'class="row-link" href="/servers/{server_id}/edit"' in response.text
+    assert 'class="table-link" href="https://panel.example.com"' in response.text
+
+
 async def test_dashboard_with_entities(client, session_factory):
     await _add_subscription(session_factory, "Netflix", date(2026, 9, 20))
     async with session_factory() as session:
@@ -561,7 +578,9 @@ async def _add_user(session_factory, username, password, role="user"):
         return user
 
 
-async def _add_server_owned(session_factory, name, owner_id) -> int:
+async def _add_server_owned(
+    session_factory, name, owner_id, panel_url=None
+) -> int:
     async with session_factory() as session:
         server = Server(
             name=name,
@@ -570,6 +589,7 @@ async def _add_server_owned(session_factory, name, owner_id) -> int:
             amount_rub=1000,
             period="monthly",
             next_due=date(2026, 9, 16),
+            panel_url=panel_url,
             is_active=True,
             owner_id=owner_id,
         )

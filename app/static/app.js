@@ -235,6 +235,21 @@
     });
   }
 
+  function initClickableRows() {
+    document.querySelectorAll("tr[data-href]").forEach(function (row) {
+      row.addEventListener("click", function (event) {
+        if (event.defaultPrevented || event.button !== 0) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.target.closest("a, button, input, select, textarea, label, form")) return;
+
+        var selection = window.getSelection && window.getSelection();
+        if (selection && selection.type === "Range") return;
+
+        window.location.href = row.dataset.href;
+      });
+    });
+  }
+
   function initReminderSchedule() {
     var form = document.querySelector("[data-recurrence-form]");
     if (!form) return;
@@ -310,6 +325,7 @@
     initThemePickers();
     initThemeMenu();
     initConfirmations();
+    initClickableRows();
     initReminderSchedule();
     initReports();
   });

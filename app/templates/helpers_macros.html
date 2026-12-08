@@ -96,17 +96,23 @@
       </thead>
       <tbody>
         {% for row in rows %}
-        <tr>
+        {% set row_url = edit_url ~ '/' ~ row.id ~ '/edit' %}
+        <tr class="data-row" data-href="{{ row_url }}">
           {% for col in columns %}
           <td class="cell-{{ col.key }} {{ 'num' if col.key == 'amount' else '' }}">
             {% if col.key == 'image' %}
               {% if row.image %}<img class="table-thumb" src="{{ row.image }}" alt="">{% else %}—{% endif %}
             {% elif col.key == 'panel_url' %}
               {% if row.get('panel_url') %}
-                <a href="{{ row.panel_url }}" target="_blank" rel="noopener">открыть</a>
+                <a class="table-link" href="{{ row.panel_url }}" target="_blank" rel="noopener"
+                   aria-label="Открыть личный кабинет: {{ row.get('name', '') }}">
+                  {{ icon('external', 14) }}<span>Открыть</span>
+                </a>
               {% else %}
                 —
               {% endif %}
+            {% elif col.key == 'name' %}
+              <a class="row-link" href="{{ row_url }}" title="Открыть карточку">{{ row.get(col.key, '') }}</a>
             {% else %}
               {{ row.get(col.key, '') }}
             {% endif %}

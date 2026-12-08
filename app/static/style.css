@@ -1458,8 +1458,41 @@ img {
   border-bottom: 0;
 }
 
+.data-table tbody tr[data-href] {
+  cursor: pointer;
+}
+
 .data-table tbody tr:hover td {
   background: var(--surface-2);
+}
+
+.row-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.row-link:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.table-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.table-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.table-link .icon {
+  flex: none;
 }
 
 .data-table .num {
