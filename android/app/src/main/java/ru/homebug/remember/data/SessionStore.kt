@@ -67,6 +67,11 @@ class SessionStore(context: Context) {
         get() = read(KEY_USERNAME)
         set(value) = store(mapOf(KEY_USERNAME to value))
 
+    /** Last FCM token received from Firebase; sent to the backend after login. */
+    var fcmToken: String?
+        get() = read(KEY_FCM)
+        set(value) = store(mapOf(KEY_FCM to value))
+
     fun hasDeviceToken(): Boolean = !deviceToken.isNullOrBlank()
 
     /** Forget the session but keep the username for the login form. */
@@ -88,6 +93,7 @@ class SessionStore(context: Context) {
                 KEY_DEVICE to null,
                 KEY_DEVICE_ID to null,
                 KEY_USERNAME to null,
+                KEY_FCM to null,
             ),
         )
     }
@@ -128,6 +134,7 @@ class SessionStore(context: Context) {
         const val KEY_DEVICE = "device_token"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_USERNAME = "username"
-        val KEYS = listOf(KEY_ACCESS, KEY_DEVICE, KEY_DEVICE_ID, KEY_USERNAME)
+        const val KEY_FCM = "fcm_token"
+        val KEYS = listOf(KEY_ACCESS, KEY_DEVICE, KEY_DEVICE_ID, KEY_USERNAME, KEY_FCM)
     }
 }

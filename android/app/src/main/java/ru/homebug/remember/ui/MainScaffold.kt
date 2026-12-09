@@ -18,6 +18,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,11 +61,23 @@ private object Route {
 }
 
 @Composable
-fun MainScaffold(vm: MainViewModel) {
+fun MainScaffold(
+    vm: MainViewModel,
+    openReminders: Boolean = false,
+    onOpenRemindersHandled: () -> Unit = {},
+) {
     val data by vm.data.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(Tab.Overview.name) }
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     val tab = runCatching { Tab.valueOf(tabName) }.getOrDefault(Tab.Overview)
+
+    LaunchedEffect(openReminders) {
+        if (openReminders) {
+            tabName = Tab.Reminders.name
+            route = null
+            onOpenRemindersHandled()
+        }
+    }
 
     BackHandler(enabled = route != null) {
         route = if (route == Route.ExpenseForm) Route.Expenses else null
@@ -100,6 +113,7 @@ fun MainScaffold(vm: MainViewModel) {
             onBack = { route = null },
             onRefresh = vm::refresh,
             onRevoke = vm::revokeDevice,
+            onSetPush = vm::setPushEnabled,
         )
 
         Route.Payments -> PaymentsScreen(

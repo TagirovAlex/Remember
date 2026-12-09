@@ -1,5 +1,9 @@
 package ru.homebug.remember.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,17 +29,26 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import ru.homebug.remember.data.Device
 import ru.homebug.remember.data.formatDate
 import ru.homebug.remember.data.formatDateTime
@@ -57,8 +70,25 @@ fun DevicesScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onRevoke: (Int) -> Unit,
+    onSetPush: (Int, Boolean) -> Unit,
 ) {
     var pendingRevoke by remember { mutableStateOf<Device?>(null) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled =
+                    NotificationManagerCompat.from(context).areNotificationsEnabled()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Scaffold(
         containerColor = Graphite,
@@ -99,6 +129,12 @@ fun DevicesScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
+            if (!notificationsEnabled) {
+                NotificationsDisabledBanner(
+                    onOpenSettings = { openNotificationSettings(context) },
+                )
+            }
+
             when {
                 data.devices.isEmpty() && data.loading ->
                     LoadingState(Modifier.fillMaxSize())
@@ -118,6 +154,8 @@ fun DevicesScreen(
                         DeviceCard(
                             device = device,
                             onRevoke = { pendingRevoke = device },
+                            onSetPush = { enabled -> onSetPush(device.id, enabled) },
+                            notificationsEnabled = notificationsEnabled,
                         )
                     }
                 }
@@ -140,7 +178,47 @@ fun DevicesScreen(
 }
 
 @Composable
-private fun DeviceCard(device: Device, onRevoke: () -> Unit) {
+private fun NotificationsDisabledBanner(onOpenSettings: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Уведомления запрещены в системе",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            TextButton(onClick = onOpenSettings) {
+                Text("Настройки")
+            }
+        }
+    }
+}
+
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+@Composable
+private fun DeviceCard(
+    device: Device,
+    onRevoke: () -> Unit,
+    onSetPush: (Boolean) -> Unit,
+    notificationsEnabled: Boolean,
+) {
     val revoked = device.revokedAt != null
 
     RememberCard {
@@ -197,6 +275,37 @@ private fun DeviceCard(device: Device, onRevoke: () -> Unit) {
                     else -> Muted
                 },
             )
+        }
+
+        if (!revoked && device.pushEnabled != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Push-уведомления",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Parchment,
+                    )
+                    Text(
+                        text = when {
+                            !device.hasPushToken -> "Токен не зарегистрирован"
+                            device.pushEnabled == true -> "Включены"
+                            else -> "Выключены"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                }
+                Switch(
+                    checked = device.pushEnabled == true,
+                    onCheckedChange = onSetPush,
+                    enabled = device.hasPushToken &&
+                        (notificationsEnabled || device.pushEnabled == true),
+                )
+            }
         }
 
         if (!revoked && !device.current) {

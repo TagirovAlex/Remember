@@ -115,6 +115,20 @@ class Repository(
     suspend fun revokeDevice(id: Int): DeleteResult =
         authed { api.revokeDevice(it, id) }
 
+    /** Send the current FCM token for the remembered device. */
+    suspend fun registerPushToken(token: String) {
+        val deviceId = session.deviceId ?: return
+        authed { api.registerPush(it, deviceId, token) }
+    }
+
+    suspend fun setPushEnabled(deviceId: Int, enabled: Boolean) {
+        authed { api.updatePush(it, deviceId, enabled) }
+    }
+
+    suspend fun deletePush(deviceId: Int) {
+        authed { api.deletePush(it, deviceId) }
+    }
+
     private fun saveSession(response: AuthResponse, username: String) {
         response.accessToken?.let { session.accessToken = it }
         response.deviceToken?.let { session.deviceToken = it }

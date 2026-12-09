@@ -140,6 +140,8 @@ data class Device(
     @SerialName("last_seen_at") val lastSeenAt: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("revoked_at") val revokedAt: String? = null,
+    @SerialName("push_enabled") val pushEnabled: Boolean? = null,
+    @SerialName("has_push_token") val hasPushToken: Boolean = false,
     val current: Boolean = false,
 )
 
@@ -203,6 +205,14 @@ data class PayResult(
 
 @Serializable
 data class DeleteResult(val status: String? = null)
+
+@Serializable
+data class PushTokenRequest(
+    @SerialName("fcm_token") val fcmToken: String,
+)
+
+@Serializable
+data class PushEnabledRequest(val enabled: Boolean)
 
 @Serializable
 data class ItemsResponse<T>(

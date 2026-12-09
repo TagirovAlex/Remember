@@ -28,6 +28,7 @@ import ru.homebug.remember.data.SessionExpiredException
 import ru.homebug.remember.data.Subscription
 import ru.homebug.remember.data.SubscriptionCreate
 import ru.homebug.remember.data.userMessage
+import ru.homebug.remember.push.PushRegistrar
 
 enum class AuthMode { Checking, Biometric, Credentials, TwoFactor, Authenticated }
 
@@ -70,6 +71,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.session.load()
             bootstrap()
+            viewModelScope.launch {
+                runCatching { PushRegistrar.cacheToken(repository.session) }
+            }
         }
     }
 
@@ -213,12 +217,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
-        repository.session.clearAll()
-        _auth.value = AuthState(mode = AuthMode.Credentials)
-        _data.value = AppData()
+        PushRegistrar.suppress()
+        viewModelScope.launch {
+            val deviceId = repository.session.deviceId
+            if (deviceId != null) {
+                runCatching { repository.deletePush(deviceId) }
+                runCatching { repository.revokeDevice(deviceId) }
+            }
+            repository.session.clearAll()
+            _auth.value = AuthState(mode = AuthMode.Credentials)
+            _data.value = AppData()
+        }
     }
 
     private suspend fun enterAuthenticated() {
+        PushRegistrar.onLogin()
         _auth.update {
             it.copy(
                 mode = AuthMode.Authenticated,
@@ -229,12 +242,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _data.value = AppData()
         loadAllInternal()
+        runCatching { PushRegistrar.register(repository) }
     }
 
     // --- Data -------------------------------------------------------------
 
     fun refresh() {
-        viewModelScope.launch { loadAllInternal() }
+        viewModelScope.launch {
+            loadAllInternal()
+            runCatching { PushRegistrar.register(repository) }
+        }
     }
 
     private suspend fun loadAllInternal() {
@@ -317,6 +334,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun revokeDevice(id: Int) = runAction {
         repository.revokeDevice(id)
         messageChannel.send("Устройство отозвано")
+    }
+
+    fun setPushEnabled(id: Int, enabled: Boolean) = runAction {
+        repository.setPushEnabled(id, enabled)
+        messageChannel.send(
+            if (enabled) "Push-уведомления включены" else "Push-уведомления выключены",
+        )
     }
 
     private fun runAction(block: suspend () -> Unit) {

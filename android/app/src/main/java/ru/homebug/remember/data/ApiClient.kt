@@ -104,6 +104,36 @@ class ApiClient(private val baseUrl: String) {
     suspend fun revokeDevice(token: String, id: Int): DeleteResult =
         call("DELETE", "devices/$id", token, null, DeleteResult.serializer())
 
+    suspend fun registerPush(token: String, deviceId: Int, fcmToken: String) {
+        withContext(Dispatchers.IO) {
+            request(
+                "POST",
+                "devices/$deviceId/push",
+                json.encodeToString(PushTokenRequest(fcmToken)),
+                token,
+                emptyMap(),
+            )
+        }
+    }
+
+    suspend fun updatePush(token: String, deviceId: Int, enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            request(
+                "PATCH",
+                "devices/$deviceId/push",
+                json.encodeToString(PushEnabledRequest(enabled)),
+                token,
+                emptyMap(),
+            )
+        }
+    }
+
+    suspend fun deletePush(token: String, deviceId: Int) {
+        withContext(Dispatchers.IO) {
+            request("DELETE", "devices/$deviceId/push", null, token, emptyMap())
+        }
+    }
+
     // --- transport helpers ------------------------------------------------
 
     private suspend fun <T> call(
