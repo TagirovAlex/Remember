@@ -990,6 +990,34 @@ async def test_devices_page_lists_own_and_revokes(client, session_factory):
     page = await client.get("/devices")
     assert "Отозвано" in page.text
     assert f"/devices/{admin_device_id}/revoke" not in page.text
+    assert f"/devices/{admin_device_id}/delete" in page.text
+
+    foreign_delete = await client.post(f"/devices/{alice_device_id}/delete")
+    assert foreign_delete.status_code == 404
+
+    deleted = await client.post(f"/devices/{admin_device_id}/delete")
+    assert deleted.status_code == 303
+    assert "msg=" in deleted.headers["location"]
+    async with session_factory() as session:
+        assert await session.get(Device, admin_device_id) is None
+
+    page = await client.get("/devices")
+    assert "Pixel" not in page.text
+
+
+async def test_active_device_cannot_be_deleted(client, session_factory):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+        admin_id = admin.id
+    device_id = await _add_device(session_factory, admin_id, "Active-Phone")
+    await _login(client)
+
+    response = await client.post(f"/devices/{device_id}/delete")
+    assert response.status_code == 303
+    assert "error=" in response.headers["location"]
+
+    async with session_factory() as session:
+        assert await session.get(Device, device_id) is not None
 
 
 async def test_devices_page_requires_auth(client):

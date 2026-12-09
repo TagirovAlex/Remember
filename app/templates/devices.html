@@ -47,10 +47,19 @@
                   data-confirm="Отозвать устройство «{{ row.name }}»? Для доступа понадобится войти заново."
                   data-confirm-title="Отозвать устройство?"
                   data-confirm-ok="Отозвать">
-              <button class="btn btn--danger btn--sm" type="submit">Отозвать</button>
+              <button class="btn btn--secondary btn--sm" type="submit">
+                {{ helpers.icon('logout', 16) }}Отозвать
+              </button>
             </form>
             {% else %}
-            —
+            <form class="inline-form" method="post" action="/devices/{{ row.id }}/delete"
+                  data-confirm="Удалить устройство «{{ row.name }}» из списка? Это действие нельзя отменить."
+                  data-confirm-title="Удалить устройство?"
+                  data-confirm-ok="Удалить">
+              <button class="btn btn--danger btn--sm" type="submit">
+                {{ helpers.icon('trash', 16) }}Удалить
+              </button>
+            </form>
             {% endif %}
           </td>
         </tr>

@@ -1525,6 +1525,35 @@ async def revoke_device(request: Request, device_id: int, session: SessionDep):
     )
 
 
+@router.post(
+    "/devices/{device_id}/delete", dependencies=[Depends(get_current_user)]
+)
+async def delete_device(request: Request, device_id: int, session: SessionDep):
+    """Delete a revoked or expired device row so the list does not grow forever."""
+    device = await session.scalar(
+        select(Device).where(
+            Device.id == device_id,
+            Device.user_id == request.state.user.id,
+        )
+    )
+    if device is None:
+        raise HTTPException(status_code=404)
+    active = (
+        device.revoked_at is None
+        and reminders.ensure_utc(device.expires_at) > datetime.now(UTC)
+    )
+    if active:
+        return RedirectResponse(
+            f"/devices?error={quote('Сначала отзовите устройство')}",
+            status_code=303,
+        )
+    await session.delete(device)
+    await session.commit()
+    return RedirectResponse(
+        f"/devices?msg={quote('Устройство удалено')}", status_code=303
+    )
+
+
 @router.get("/settings", dependencies=[Depends(get_current_user)])
 async def settings_page(request: Request, session: SessionDep):
     """Render the settings page: global options for admins, personal for all."""
