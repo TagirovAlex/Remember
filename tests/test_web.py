@@ -1,5 +1,5 @@
 import re
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import unquote
 
 import httpx
@@ -13,7 +13,7 @@ from app.bot.manager import bot_manager
 from app.config import settings
 from app.db import get_session
 from app.factory import create_app
-from app.models import Base, OneTimeExpense, Payment, Server, Subscription, User
+from app.models import Base, Device, OneTimeExpense, Payment, Server, Subscription, User
 from app.security import hash_password
 from app.services import settings as settings_svc
 
@@ -935,3 +935,64 @@ async def test_security_headers_present(client):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+async def _add_device(session_factory, owner_id: int, name: str) -> int:
+    async with session_factory() as session:
+        now = datetime.now(UTC)
+        device = Device(
+            user_id=owner_id,
+            name=name,
+            platform="android",
+            token_hash=f"hash-{name}",
+            session_epoch=0,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + timedelta(days=30),
+        )
+        session.add(device)
+        await session.commit()
+        await session.refresh(device)
+        return device.id
+
+
+async def test_devices_page_lists_own_and_revokes(client, session_factory):
+    alice = await _add_user(session_factory, "alice", "alice-pass")
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+        admin_id = admin.id
+    admin_device_id = await _add_device(session_factory, admin_id, "Pixel")
+    alice_device_id = await _add_device(session_factory, alice.id, "Alice-Phone")
+
+    await _login(client)
+    response = await client.get("/devices")
+    assert response.status_code == 200
+    assert "Pixel" in response.text
+    assert "Alice-Phone" not in response.text
+    assert 'href="/devices"' in response.text
+    assert f"/devices/{admin_device_id}/revoke" in response.text
+    assert f"/devices/{alice_device_id}/revoke" not in response.text
+
+    foreign = await client.post(f"/devices/{alice_device_id}/revoke")
+    assert foreign.status_code == 404
+
+    revoked = await client.post(f"/devices/{admin_device_id}/revoke")
+    assert revoked.status_code == 303
+    assert "msg=" in revoked.headers["location"]
+
+    async with session_factory() as session:
+        device = await session.get(Device, admin_device_id)
+        foreign_device = await session.get(Device, alice_device_id)
+        assert device.revoked_at is not None
+        assert device.fcm_token is None
+        assert foreign_device.revoked_at is None
+
+    page = await client.get("/devices")
+    assert "Отозвано" in page.text
+    assert f"/devices/{admin_device_id}/revoke" not in page.text
+
+
+async def test_devices_page_requires_auth(client):
+    response = await client.get("/devices")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"

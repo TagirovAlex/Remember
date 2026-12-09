@@ -29,6 +29,7 @@ from app.auth import (
     get_session_secret,
     verify_pending_2fa_cookie,
 )
+from app.bot.manager import bot_manager
 from app.db import get_session
 from app.models import (
     Device,
@@ -56,6 +57,16 @@ router = APIRouter(prefix="/api/v1", tags=["api-v1"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[User, Depends(get_current_user)]
+
+
+async def _require_admin(user: UserDep) -> User:
+    """Return the current user when they have the admin role, else raise 403."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Доступ запрещён")
+    return user
+
+
+AdminDep = Annotated[User, Depends(_require_admin)]
 
 _REQUIRED_SERVER_FIELDS = (
     "name",
@@ -116,6 +127,18 @@ class PushTogglePayload(BaseModel):
     """Whether push notifications are enabled for a device."""
 
     enabled: bool
+
+
+class MePatch(BaseModel):
+    """Editable fields of the current user's profile."""
+
+    theme: Literal["ops", "paper", "signal"]
+
+
+class SettingValuePayload(BaseModel):
+    """Partial settings update as ``{key: value}`` pairs."""
+
+    values: dict[str, str | bool | int | float | None]
 
 
 class PayPayload(BaseModel):
@@ -603,6 +626,8 @@ async def refresh(
             status_code=401, detail="Устройство недействительно. Войдите снова"
         )
     device.last_seen_at = now
+    ttl_days = await settings_svc.api_device_ttl_days(session)
+    device.expires_at = now + timedelta(days=ttl_days)
     await session.commit()
     return await _issue_access_token(session, user)
 
@@ -721,9 +746,8 @@ async def revoke_device(
 # --- Profile and dashboard ------------------------------------------------
 
 
-@router.get("/me")
-async def me(user: UserDep) -> dict:
-    """Return the current user's profile."""
+def _profile_dict(user: User) -> dict:
+    """Serialize the public user profile shared by GET and PATCH ``/me``."""
     return {
         "id": user.id,
         "username": user.username,
@@ -731,6 +755,21 @@ async def me(user: UserDep) -> dict:
         "theme": user.theme,
         "telegram_id_confirmed": user.telegram_id_confirmed,
     }
+
+
+@router.get("/me")
+async def me(user: UserDep) -> dict:
+    """Return the current user's profile."""
+    return _profile_dict(user)
+
+
+@router.patch("/me")
+async def update_me(payload: MePatch, user: UserDep, session: SessionDep) -> dict:
+    """Update the current user's profile (currently the UI theme)."""
+    user.theme = payload.theme
+    await session.commit()
+    await session.refresh(user)
+    return _profile_dict(user)
 
 
 @router.get("/dashboard")
@@ -1191,3 +1230,127 @@ async def list_payments(user: UserDep, session: SessionDep) -> dict:
         for payment in payments
     ]
     return {"items": items, "total": len(items)}
+
+
+# --- Admin ----------------------------------------------------------------
+
+
+def _setting_default(meta: dict[str, str], tz_name: str) -> str:
+    """Effective default for a setting, using the env TZ for ``tz``."""
+    return tz_name if meta["key"] == "tz" else meta["default"]
+
+
+async def _settings_items(session: AsyncSession) -> list[dict]:
+    """Return every known setting with its stored value; never leak secrets."""
+    tz_name = await settings_svc.tz(session)
+    items: list[dict] = []
+    for meta in settings_svc.SETTING_META:
+        value = await settings_svc.get_setting(session, meta["key"])
+        if value is None:
+            value = _setting_default(meta, tz_name)
+        item = {
+            "key": meta["key"],
+            "description": meta["description"],
+            "type": meta["type"],
+            "value": value,
+        }
+        if meta["key"] == "proxy_password":
+            item["has_value"] = bool(value)
+            item["value"] = ""
+        items.append(item)
+    return items
+
+
+def _normalized_setting_value(raw: str | bool | int | float | None) -> str:
+    """Convert a JSON setting value to the string stored in the database."""
+    if isinstance(raw, bool):
+        return "true" if raw else "false"
+    if raw is None:
+        return ""
+    if isinstance(raw, float) and raw.is_integer():
+        return str(int(raw))
+    return str(raw).strip()
+
+
+async def _admin_status(session: AsyncSession) -> dict:
+    """Build the bot status and record counts reported to the admin client."""
+    status = bot_manager.status()
+    bot_info = status.get("bot_info") or {}
+    counts = {
+        name: await session.scalar(select(func.count()).select_from(model)) or 0
+        for name, model in (
+            ("users", User),
+            ("devices", Device),
+            ("servers", Server),
+            ("subscriptions", Subscription),
+        )
+    }
+    return {
+        "bot": {
+            "running": bool(status.get("running")),
+            "connected": bool(status.get("connected")),
+            "username": bot_info.get("username"),
+            "error": status.get("error"),
+            "enabled": await settings_svc.bot_enabled(session),
+        },
+        "counts": counts,
+    }
+
+
+@router.get("/admin/status")
+async def admin_status(user: AdminDep, session: SessionDep) -> dict:
+    """Return the Telegram bot status and global record counts."""
+    return await _admin_status(session)
+
+
+@router.get("/admin/settings")
+async def admin_settings(user: AdminDep, session: SessionDep) -> dict:
+    """Return all editable settings; the proxy password is never exposed."""
+    return {"items": await _settings_items(session)}
+
+
+@router.patch("/admin/settings")
+async def update_admin_settings(
+    payload: SettingValuePayload, user: AdminDep, session: SessionDep
+) -> dict:
+    """Validate and store partial settings updates, then return the new state."""
+    known = {meta["key"] for meta in settings_svc.SETTING_META}
+    unknown = sorted(key for key in payload.values if key not in known)
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail="Неизвестные настройки: " + ", ".join(unknown),
+        )
+    updates: dict[str, str] = {}
+    for key, raw in payload.values.items():
+        value = _normalized_setting_value(raw)
+        if key == "proxy_password" and not value:
+            # An empty field means "keep the current password".
+            continue
+        updates[key] = value
+    try:
+        for key, value in updates.items():
+            await settings_svc.set_setting(session, key, value)
+        await session.commit()
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"items": await _settings_items(session)}
+
+
+@router.post("/admin/bot/start")
+async def admin_bot_start(user: AdminDep, session: SessionDep) -> dict:
+    """Enable the bot setting, start polling and return the resulting status."""
+    await settings_svc.set_setting(session, "bot_enabled", "true")
+    await session.commit()
+    await bot_manager.start()
+    return await _admin_status(session)
+
+
+@router.post("/admin/bot/stop")
+async def admin_bot_stop(user: AdminDep, session: SessionDep) -> dict:
+    """Disable the bot setting, stop polling and return the resulting status."""
+    await settings_svc.set_setting(session, "bot_enabled", "false")
+    await session.commit()
+    await bot_manager.stop()
+    return await _admin_status(session)

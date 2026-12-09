@@ -51,6 +51,7 @@
       </div>
       <div class="nav-section">
         <p class="nav-label">Система</p>
+        {{ nav_item(path, '/devices', 'Устройства', 'shield') }}
         {% if user.role == 'admin' %}
           {{ nav_item(path, '/users', 'Пользователи', 'users') }}
           {{ nav_item(path, '/backups', 'Бэкапы', 'database') }}

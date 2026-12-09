@@ -10,12 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import StaticPool
 
 from app.auth import create_session_cookie, ensure_admin_user, get_session_secret
+from app.bot.manager import bot_manager
 from app.config import settings
 from app.db import get_session
 from app.factory import create_app
 from app.models import Base, Device, OneTimeExpense, Reminder, Server, Subscription, User
 from app.ratelimit import login_limiter, rate_limiter, refresh_limiter, totp_limiter
 from app.security import hash_password
+from app.services import settings as settings_svc
 from app.services import twofactor
 from tools.totp.totp import STEP, code_at
 
@@ -1043,3 +1045,191 @@ async def test_push_token_is_moved_between_devices(client, session_factory):
         alice_device = await session.get(Device, alice_device_id)
         assert admin_device.fcm_token is None
         assert alice_device.fcm_token == "shared-token"
+
+
+async def test_refresh_extends_device_expiry(client, session_factory):
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": PASSWORD},
+    )
+    data = login.json()
+    stale = datetime.now(UTC) - timedelta(days=30)
+    async with session_factory() as session:
+        device = await session.get(Device, data["device_id"])
+        device.expires_at = datetime.now(UTC) + timedelta(days=1)
+        device.last_seen_at = stale
+        await session.commit()
+
+    before = datetime.now(UTC)
+    refreshed = await client.post(
+        "/api/v1/auth/refresh", json={"device_token": data["device_token"]}
+    )
+    assert refreshed.status_code == 200
+
+    async with session_factory() as session:
+        device = await session.get(Device, data["device_id"])
+        assert device.last_seen_at >= before.replace(tzinfo=None)
+        assert device.expires_at >= (before + timedelta(days=80)).replace(tzinfo=None)
+
+
+async def test_patch_me_theme(client):
+    headers = _auth(await _token(client))
+    response = await client.patch(
+        "/api/v1/me", json={"theme": "paper"}, headers=headers
+    )
+    assert response.status_code == 200
+    profile = response.json()
+    assert profile["theme"] == "paper"
+    assert profile["username"] == "admin"
+
+    me = await client.get("/api/v1/me", headers=headers)
+    assert me.json()["theme"] == "paper"
+
+    invalid = await client.patch(
+        "/api/v1/me", json={"theme": "neon"}, headers=headers
+    )
+    assert invalid.status_code == 422
+
+
+async def test_admin_status_reports_bot_and_counts(client, monkeypatch):
+    headers = _auth(await _token(client))
+    await client.post("/api/v1/servers", json=SERVER_PAYLOAD, headers=headers)
+    await client.post(
+        "/api/v1/subscriptions", json=SUBSCRIPTION_PAYLOAD, headers=headers
+    )
+    monkeypatch.setattr(
+        bot_manager,
+        "status",
+        lambda: {
+            "running": True,
+            "connected": True,
+            "error": None,
+            "token_configured": True,
+            "bot_info": {"username": "reminder_bot", "first_name": "Reminder"},
+        },
+    )
+
+    response = await client.get("/api/v1/admin/status", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["bot"] == {
+        "running": True,
+        "connected": True,
+        "username": "reminder_bot",
+        "error": None,
+        "enabled": False,
+    }
+    assert data["counts"] == {
+        "users": 1,
+        "devices": 1,
+        "servers": 1,
+        "subscriptions": 1,
+    }
+
+
+async def test_admin_endpoints_require_admin(client, session_factory):
+    await _add_user(session_factory, "alice", "alice-pass")
+    headers = _auth(await _token(client, "alice", "alice-pass"))
+    requests = [
+        client.get("/api/v1/admin/status", headers=headers),
+        client.get("/api/v1/admin/settings", headers=headers),
+        client.patch(
+            "/api/v1/admin/settings",
+            json={"values": {"morning_time": "08:30"}},
+            headers=headers,
+        ),
+        client.post("/api/v1/admin/bot/start", headers=headers),
+        client.post("/api/v1/admin/bot/stop", headers=headers),
+    ]
+    for request in requests:
+        assert (await request).status_code == 403
+
+
+async def test_admin_settings_hide_proxy_password(client):
+    headers = _auth(await _token(client))
+    saved = await client.patch(
+        "/api/v1/admin/settings",
+        json={"values": {"proxy_password": "super-secret-42"}},
+        headers=headers,
+    )
+    assert saved.status_code == 200
+
+    response = await client.get("/api/v1/admin/settings", headers=headers)
+    assert response.status_code == 200
+    assert "super-secret-42" not in response.text
+    items = {item["key"]: item for item in response.json()["items"]}
+    assert items["proxy_password"]["value"] == ""
+    assert items["proxy_password"]["has_value"] is True
+    assert {"key", "description", "type", "value"} <= set(items["morning_time"])
+
+
+async def test_admin_settings_patch_and_validation(client, session_factory):
+    headers = _auth(await _token(client))
+    patched = await client.patch(
+        "/api/v1/admin/settings",
+        json={"values": {"morning_time": "08:30", "morning_enabled": False}},
+        headers=headers,
+    )
+    assert patched.status_code == 200
+    items = {item["key"]: item["value"] for item in patched.json()["items"]}
+    assert items["morning_time"] == "08:30"
+    assert items["morning_enabled"] == "false"
+
+    unknown = await client.patch(
+        "/api/v1/admin/settings",
+        json={"values": {"no_such_key": "x"}},
+        headers=headers,
+    )
+    assert unknown.status_code == 422
+
+    invalid = await client.patch(
+        "/api/v1/admin/settings",
+        json={"values": {"morning_time": "99:99"}},
+        headers=headers,
+    )
+    assert invalid.status_code == 422
+
+    async with session_factory() as session:
+        assert await settings_svc.morning_time(session) == "08:30"
+
+    assert (
+        await client.patch(
+            "/api/v1/admin/settings",
+            json={"values": {"proxy_password": "saved-secret"}},
+            headers=headers,
+        )
+    ).status_code == 200
+    assert (
+        await client.patch(
+            "/api/v1/admin/settings",
+            json={"values": {"proxy_password": ""}},
+            headers=headers,
+        )
+    ).status_code == 200
+    async with session_factory() as session:
+        assert await settings_svc.proxy_password(session) == "saved-secret"
+
+
+async def test_admin_bot_start_stop_calls_manager(client, monkeypatch):
+    headers = _auth(await _token(client))
+    calls: list[str] = []
+
+    async def fake_start() -> bool:
+        calls.append("start")
+        return True
+
+    async def fake_stop() -> bool:
+        calls.append("stop")
+        return True
+
+    monkeypatch.setattr(bot_manager, "start", fake_start)
+    monkeypatch.setattr(bot_manager, "stop", fake_stop)
+
+    started = await client.post("/api/v1/admin/bot/start", headers=headers)
+    assert started.status_code == 200
+    assert started.json()["bot"]["enabled"] is True
+
+    stopped = await client.post("/api/v1/admin/bot/stop", headers=headers)
+    assert stopped.status_code == 200
+    assert stopped.json()["bot"]["enabled"] is False
+    assert calls == ["start", "stop"]

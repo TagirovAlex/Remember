@@ -33,6 +33,7 @@ from app.config import settings
 from app.db import get_session
 from app.models import (
     BotSubscriber,
+    Device,
     OneTimeExpense,
     Payment,
     Reminder,
@@ -1442,6 +1443,85 @@ async def payments_page(request: Request, session: SessionDep):
         request,
         "payments.html",
         {"rows": [_payment_row(p, names, user_names) for p in payments]},
+    )
+
+
+def _device_row(device: Device, tz_name: str) -> dict:
+    """Flatten a remembered device into the values rendered by /devices."""
+    now = datetime.now(UTC)
+    expires = reminders.ensure_utc(device.expires_at)
+    revoked = device.revoked_at is not None
+    expired = expires <= now
+    if revoked:
+        status = "Отозвано"
+    elif expired:
+        status = "Истекло"
+    else:
+        status = "Активно"
+    if device.fcm_token is None:
+        push = "Не привязан"
+    elif device.push_enabled:
+        push = "Включён"
+    else:
+        push = "Выключен"
+    return {
+        "id": device.id,
+        "name": device.name or "Без названия",
+        "platform": device.platform or "—",
+        "created_at": reminders.format_local(device.created_at, tz_name),
+        "last_seen_at": (
+            reminders.format_local(device.last_seen_at, tz_name)
+            if device.last_seen_at is not None
+            else "—"
+        ),
+        "expires_at": reminders.format_local(device.expires_at, tz_name),
+        "push": push,
+        "push_enabled": device.push_enabled,
+        "has_push_token": bool(device.fcm_token),
+        "status": status,
+        "is_active": not revoked and not expired,
+    }
+
+
+@router.get("/devices", dependencies=[Depends(get_current_user)])
+async def devices_page(request: Request, session: SessionDep):
+    """List the current user's remembered devices."""
+    tz_name = await settings_svc.tz(session)
+    devices = (
+        await session.scalars(
+            select(Device)
+            .where(Device.user_id == request.state.user.id)
+            .order_by(Device.created_at.desc(), Device.id.desc())
+        )
+    ).all()
+    return templates.TemplateResponse(
+        request,
+        "devices.html",
+        {"rows": [_device_row(device, tz_name) for device in devices]},
+    )
+
+
+@router.post(
+    "/devices/{device_id}/revoke", dependencies=[Depends(get_current_user)]
+)
+async def revoke_device(request: Request, device_id: int, session: SessionDep):
+    """Soft-revoke one of the current user's remembered devices."""
+    device = await session.scalar(
+        select(Device).where(
+            Device.id == device_id,
+            Device.user_id == request.state.user.id,
+        )
+    )
+    if device is None:
+        raise HTTPException(status_code=404)
+    now = datetime.now(UTC)
+    if device.revoked_at is None:
+        device.revoked_at = now
+    device.fcm_token = None
+    device.push_updated_at = now
+    await session.commit()
+    return RedirectResponse(
+        f"/devices?msg={quote('Устройство отозвано')}", status_code=303
     )
 
 

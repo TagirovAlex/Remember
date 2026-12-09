@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Устройства — Remember{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Система</p>
+    <h1>Устройства</h1>
+    <p class="page-meta">{{ helpers.plural(rows|length, 'привязанное устройство', 'привязанных устройства', 'привязанных устройств') }}</p>
+  </div>
+</div>
+{{ helpers.flashes(request) }}
+
+{% if rows %}
+<section class="panel" aria-labelledby="devices-title">
+  <div class="panel-head">
+    <h2 class="panel-title" id="devices-title">Доверенные устройства</h2>
+    <span class="panel-meta">мобильный доступ по device-токену</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table data-table--stack">
+      <thead>
+        <tr>
+          <th>Устройство</th>
+          <th>Платформа</th>
+          <th>Создано</th>
+          <th>Активность</th>
+          <th>Действует до</th>
+          <th>Push</th>
+          <th>Статус</th>
+          <th>Действия</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td class="cell-name" data-label="Устройство">{{ row.name }}</td>
+          <td data-label="Платформа">{{ row.platform }}</td>
+          <td data-label="Создано">{{ row.created_at }}</td>
+          <td data-label="Активность">{{ row.last_seen_at }}</td>
+          <td data-label="Действует до">{{ row.expires_at }}</td>
+          <td data-label="Push">{{ row.push }}</td>
+          <td data-label="Статус"><span class="badge {{ 'is-active' if row.is_active }}">{{ row.status }}</span></td>
+          <td class="actions" data-label="Действия">
+            {% if row.is_active %}
+            <form class="inline-form" method="post" action="/devices/{{ row.id }}/revoke"
+                  data-confirm="Отозвать устройство «{{ row.name }}»? Для доступа понадобится войти заново."
+                  data-confirm-title="Отозвать устройство?"
+                  data-confirm-ok="Отозвать">
+              <button class="btn btn--danger btn--sm" type="submit">Отозвать</button>
+            </form>
+            {% else %}
+            —
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<div class="empty">
+  {{ helpers.icon('shield', 18) }}
+  <p class="empty-title">Устройств пока нет</p>
+  <p class="empty-text">Устройство появится здесь после входа в мобильное приложение</p>
+</div>
+{% endif %}
+{% endblock %}
