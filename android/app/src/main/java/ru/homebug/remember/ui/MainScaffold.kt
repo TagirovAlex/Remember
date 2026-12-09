@@ -70,6 +70,7 @@ fun MainScaffold(
 ) {
     val data by vm.data.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
+    val admin by vm.admin.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(Tab.Overview.name) }
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     var editingReminderId by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -107,8 +108,9 @@ fun MainScaffold(
 
         Route.Expenses -> ExpensesScreen(
             data = data,
+            refreshing = data.expensesRefreshing,
             onBack = { route = null },
-            onRefresh = vm::refresh,
+            onRefresh = vm::refreshExpenses,
             onAdd = { route = Route.ExpenseForm },
         )
 
@@ -122,8 +124,9 @@ fun MainScaffold(
 
         Route.Payments -> PaymentsScreen(
             data = data,
+            refreshing = data.paymentsRefreshing,
             onBack = { route = null },
-            onRefresh = vm::refresh,
+            onRefresh = vm::refreshPayments,
         )
 
         Route.ReminderForm -> {
@@ -194,14 +197,16 @@ fun MainScaffold(
                 when (tab) {
                     Tab.Overview -> DashboardScreen(
                         data = data,
-                        onRefresh = vm::refresh,
+                        refreshing = data.dashboardRefreshing,
+                        onRefresh = vm::refreshDashboard,
                         onPayServer = vm::payServer,
                         onPaySubscription = vm::paySubscription,
                     )
 
                     Tab.Servers -> ServersScreen(
                         data = data,
-                        onRefresh = vm::refresh,
+                        refreshing = data.serversRefreshing,
+                        onRefresh = vm::refreshServers,
                         onPay = vm::payServer,
                         onToggle = vm::setServerActive,
                         onAdd = { route = Route.ServerForm },
@@ -209,14 +214,16 @@ fun MainScaffold(
 
                     Tab.Subscriptions -> SubscriptionsScreen(
                         data = data,
-                        onRefresh = vm::refresh,
+                        refreshing = data.subscriptionsRefreshing,
+                        onRefresh = vm::refreshSubscriptions,
                         onPay = vm::paySubscription,
                         onAdd = { route = Route.SubscriptionForm },
                     )
 
                     Tab.Reminders -> RemindersScreen(
                         data = data,
-                        onRefresh = vm::refresh,
+                        refreshing = data.remindersRefreshing,
+                        onRefresh = vm::refreshReminders,
                         onToggle = vm::toggleReminder,
                         onEdit = { id ->
                             editingReminderId = id
@@ -231,10 +238,16 @@ fun MainScaffold(
 
                     Tab.More -> MoreScreen(
                         data = data,
+                        admin = admin,
                         onOpenExpenses = { route = Route.Expenses },
                         onOpenDevices = { route = Route.Devices },
                         onOpenPayments = { route = Route.Payments },
                         onCheckUpdates = { vm.checkForUpdates(force = true) },
+                        onLoadAdmin = vm::loadAdmin,
+                        onStartBot = vm::startBot,
+                        onStopBot = vm::stopBot,
+                        onSaveAdminSettings = vm::saveAdminSettings,
+                        onSetTheme = vm::setTheme,
                         onRefresh = vm::refresh,
                         onLogout = vm::logout,
                     )

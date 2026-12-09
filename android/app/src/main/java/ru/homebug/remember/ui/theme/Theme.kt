@@ -3,6 +3,7 @@ package ru.homebug.remember.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -11,31 +12,87 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 private val OpsDarkColors = darkColorScheme(
-    primary = Brass,
-    onPrimary = Graphite,
-    primaryContainer = BrassDim,
-    onPrimaryContainer = Parchment,
-    secondary = Muted,
-    onSecondary = Graphite,
-    secondaryContainer = GraphiteSoft,
-    onSecondaryContainer = Parchment,
-    tertiary = Brass,
-    onTertiary = Graphite,
-    background = Graphite,
-    onBackground = Parchment,
-    surface = GraphiteElevated,
-    onSurface = Parchment,
-    surfaceVariant = GraphiteSoft,
-    onSurfaceVariant = Muted,
-    surfaceTint = Brass,
-    outline = Hairline,
-    outlineVariant = Hairline,
-    error = Danger,
-    onError = Parchment,
+    primary = OpsPrimary,
+    onPrimary = OpsBackground,
+    primaryContainer = OpsPrimaryDim,
+    onPrimaryContainer = OpsOnBackground,
+    secondary = OpsMuted,
+    onSecondary = OpsBackground,
+    secondaryContainer = OpsSurfaceVariant,
+    onSecondaryContainer = OpsOnBackground,
+    tertiary = OpsSuccess,
+    onTertiary = OpsBackground,
+    background = OpsBackground,
+    onBackground = OpsOnBackground,
+    surface = OpsSurface,
+    onSurface = OpsOnBackground,
+    surfaceVariant = OpsSurfaceVariant,
+    onSurfaceVariant = OpsMuted,
+    surfaceTint = OpsPrimary,
+    outline = OpsOutline,
+    outlineVariant = OpsOutline,
+    error = OpsError,
+    onError = OpsOnBackground,
     errorContainer = Color(0xFF3A2320),
-    onErrorContainer = Parchment,
-    inverseSurface = Parchment,
-    inverseOnSurface = Graphite,
+    onErrorContainer = OpsOnBackground,
+    inverseSurface = OpsOnBackground,
+    inverseOnSurface = OpsBackground,
+)
+
+private val PaperLightColors = lightColorScheme(
+    primary = PaperPrimary,
+    onPrimary = Color.White,
+    primaryContainer = PaperPrimaryDim,
+    onPrimaryContainer = PaperOnBackground,
+    secondary = PaperMuted,
+    onSecondary = Color.White,
+    secondaryContainer = PaperSurfaceVariant,
+    onSecondaryContainer = PaperOnBackground,
+    tertiary = PaperSuccess,
+    onTertiary = Color.White,
+    background = PaperBackground,
+    onBackground = PaperOnBackground,
+    surface = PaperSurface,
+    onSurface = PaperOnBackground,
+    surfaceVariant = PaperSurfaceVariant,
+    onSurfaceVariant = PaperMuted,
+    surfaceTint = PaperPrimary,
+    outline = PaperOutline,
+    outlineVariant = PaperOutline,
+    error = PaperError,
+    onError = Color.White,
+    errorContainer = Color(0xFFF3D6D1),
+    onErrorContainer = PaperOnBackground,
+    inverseSurface = PaperOnBackground,
+    inverseOnSurface = PaperSurface,
+)
+
+private val SignalDarkColors = darkColorScheme(
+    primary = SignalPrimary,
+    onPrimary = SignalBackgroundDeep,
+    primaryContainer = SignalPrimaryDim,
+    onPrimaryContainer = SignalOnBackground,
+    secondary = SignalMuted,
+    onSecondary = SignalBackgroundDeep,
+    secondaryContainer = SignalSurfaceVariant,
+    onSecondaryContainer = SignalOnBackground,
+    tertiary = SignalSuccess,
+    onTertiary = SignalBackgroundDeep,
+    background = SignalBackground,
+    onBackground = SignalOnBackground,
+    surface = SignalSurface,
+    onSurface = SignalOnBackground,
+    surfaceVariant = SignalSurfaceVariant,
+    onSurfaceVariant = SignalMuted,
+    surfaceTint = SignalPrimary,
+    outline = SignalOutline,
+    outlineVariant = SignalOutline,
+    error = SignalError,
+    onError = SignalBackgroundDeep,
+    errorContainer = Color(0xFF3A2320),
+    onErrorContainer = SignalOnBackground,
+    inverseSurface = SignalOnBackground,
+    inverseOnSurface = SignalBackground,
 )
 
 private val RememberTypography = Typography(
@@ -78,9 +135,14 @@ private val RememberTypography = Typography(
 )
 
 @Composable
-fun RememberTheme(content: @Composable () -> Unit) {
+fun RememberTheme(theme: String? = null, content: @Composable () -> Unit) {
+    val colorScheme = when (theme) {
+        "paper" -> PaperLightColors
+        "signal" -> SignalDarkColors
+        else -> OpsDarkColors
+    }
     MaterialTheme(
-        colorScheme = OpsDarkColors,
+        colorScheme = colorScheme,
         typography = RememberTypography,
         content = content,
     )

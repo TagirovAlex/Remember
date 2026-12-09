@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import ru.homebug.remember.ui.theme.Parchment
 @Composable
 fun ExpensesScreen(
     data: AppData,
+    refreshing: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onAdd: () -> Unit,
@@ -62,7 +64,7 @@ fun ExpensesScreen(
                     }
                 },
                 actions = {
-                    if (data.loading) {
+                    if (data.loading || refreshing) {
                         CircularProgressIndicator(
                             modifier = Modifier
                                 .padding(end = 8.dp)
@@ -93,23 +95,31 @@ fun ExpensesScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            when {
-                data.expenses.isEmpty() && data.loading ->
-                    LoadingState(Modifier.fillMaxSize())
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when {
+                    data.expenses.isEmpty() && data.loading ->
+                        LoadingState(Modifier.fillMaxSize())
 
-                data.expenses.isEmpty() -> EmptyState(
-                    title = "Расходов пока нет",
-                    hint = "Добавьте разовый платёж кнопкой «+»",
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    data.expenses.isEmpty() -> EmptyState(
+                        title = "Расходов пока нет",
+                        hint = "Добавьте разовый платёж кнопкой «+»",
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(data.expenses, key = { it.id }) { expense ->
-                        ExpenseCard(expense)
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(data.expenses, key = { it.id }) { expense ->
+                            ExpenseCard(expense)
+                        }
                     }
                 }
             }

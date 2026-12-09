@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,9 +52,11 @@ import ru.homebug.remember.ui.theme.Brass
 import ru.homebug.remember.ui.theme.Graphite
 import ru.homebug.remember.ui.theme.Muted
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServersScreen(
     data: AppData,
+    refreshing: Boolean,
     onRefresh: () -> Unit,
     onPay: (Int) -> Unit,
     onToggle: (Int, Boolean) -> Unit,
@@ -63,34 +67,42 @@ fun ServersScreen(
             ScreenHeader(
                 title = "Серверы",
                 subtitle = "Всего: ${data.servers.size}",
-                loading = data.loading,
+                loading = data.loading || refreshing,
                 onRefresh = onRefresh,
             )
 
-            when {
-                data.servers.isEmpty() && data.loading -> LoadingState(Modifier.fillMaxSize())
-                data.servers.isEmpty() -> EmptyState(
-                    title = "Серверов пока нет",
-                    hint = "Добавьте GPU, VM или dedicated-сервер",
-                    modifier = Modifier.fillMaxSize(),
-                )
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when {
+                    data.servers.isEmpty() && data.loading -> LoadingState(Modifier.fillMaxSize())
+                    data.servers.isEmpty() -> EmptyState(
+                        title = "Серверов пока нет",
+                        hint = "Добавьте GPU, VM или dedicated-сервер",
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 96.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(data.servers, key = { it.id }) { server ->
-                        ServerCard(
-                            server = server,
-                            onPay = { onPay(server.id) },
-                            onToggle = { active -> onToggle(server.id, active) },
-                        )
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 96.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(data.servers, key = { it.id }) { server ->
+                            ServerCard(
+                                server = server,
+                                onPay = { onPay(server.id) },
+                                onToggle = { active -> onToggle(server.id, active) },
+                            )
+                        }
                     }
                 }
             }

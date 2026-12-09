@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,7 @@ import ru.homebug.remember.ui.theme.Parchment
 @Composable
 fun PaymentsScreen(
     data: AppData,
+    refreshing: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -59,7 +61,7 @@ fun PaymentsScreen(
                     }
                 },
                 actions = {
-                    if (data.loading) {
+                    if (data.loading || refreshing) {
                         CircularProgressIndicator(
                             modifier = Modifier
                                 .padding(end = 8.dp)
@@ -87,23 +89,31 @@ fun PaymentsScreen(
                 .padding(padding)
                 .fillMaxSize(),
         ) {
-            when {
-                data.payments.isEmpty() && data.loading ->
-                    LoadingState(Modifier.fillMaxSize())
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when {
+                    data.payments.isEmpty() && data.loading ->
+                        LoadingState(Modifier.fillMaxSize())
 
-                data.payments.isEmpty() -> EmptyState(
-                    title = "Платежей пока нет",
-                    hint = "Отмеченные оплаты появятся здесь",
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    data.payments.isEmpty() -> EmptyState(
+                        title = "Платежей пока нет",
+                        hint = "Отмеченные оплаты появятся здесь",
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(data.payments, key = { it.id }) { payment ->
-                        PaymentCard(payment)
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(data.payments, key = { it.id }) { payment ->
+                            PaymentCard(payment)
+                        }
                     }
                 }
             }

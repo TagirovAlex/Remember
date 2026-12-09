@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,10 +40,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonElement
 import ru.homebug.remember.BuildConfig
 import ru.homebug.remember.data.roleLabel
 import ru.homebug.remember.data.themeLabel
+import ru.homebug.remember.ui.AdminState
 import ru.homebug.remember.ui.AppData
+import ru.homebug.remember.ui.components.ChoiceChips
 import ru.homebug.remember.ui.components.ConfirmDialog
 import ru.homebug.remember.ui.components.RememberCard
 import ru.homebug.remember.ui.components.ScreenHeader
@@ -56,16 +60,27 @@ import ru.homebug.remember.ui.theme.Parchment
 @Composable
 fun MoreScreen(
     data: AppData,
+    admin: AdminState,
     onOpenExpenses: () -> Unit,
     onOpenDevices: () -> Unit,
     onOpenPayments: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onLoadAdmin: () -> Unit,
+    onStartBot: () -> Unit,
+    onStopBot: () -> Unit,
+    onSaveAdminSettings: (Map<String, JsonElement>) -> Unit,
+    onSetTheme: (String) -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
     val profile = data.profile
     val username = profile?.username ?: "Профиль"
+    val isAdmin = profile?.role == "admin"
+
+    LaunchedEffect(isAdmin) {
+        if (isAdmin) onLoadAdmin()
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
@@ -120,6 +135,32 @@ fun MoreScreen(
             }
 
             item {
+                RememberCard {
+                    Text(
+                        text = "Тема",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Parchment,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ChoiceChips(
+                        options = listOf(
+                            "ops" to "Ops",
+                            "paper" to "Бумага",
+                            "signal" to "Signal",
+                        ),
+                        selected = profile?.theme ?: "ops",
+                        onSelect = onSetTheme,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Выбор сохраняется в профиле и применяется сразу.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                }
+            }
+
+            item {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -160,6 +201,18 @@ fun MoreScreen(
                         subtitle = "Очистить токены на этом устройстве",
                         danger = true,
                         onClick = { confirmLogout = true },
+                    )
+                }
+            }
+
+            if (isAdmin) {
+                item {
+                    AdminSection(
+                        state = admin,
+                        onStartBot = onStartBot,
+                        onStopBot = onStopBot,
+                        onSaveSettings = onSaveAdminSettings,
+                        onReload = onLoadAdmin,
                     )
                 }
             }

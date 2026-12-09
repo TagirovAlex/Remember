@@ -3,7 +3,9 @@ package ru.homebug.remember
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import ru.homebug.remember.push.PushChannels
@@ -20,8 +22,9 @@ class MainActivity : FragmentActivity() {
         PushChannels.ensure(this)
         handleIntent(intent)
         setContent {
-            RememberTheme {
-                val viewModel: MainViewModel = viewModel()
+            val viewModel: MainViewModel = viewModel()
+            val data by viewModel.data.collectAsStateWithLifecycle()
+            RememberTheme(theme = data.profile?.theme) {
                 RememberRoot(
                     vm = viewModel,
                     activity = this,

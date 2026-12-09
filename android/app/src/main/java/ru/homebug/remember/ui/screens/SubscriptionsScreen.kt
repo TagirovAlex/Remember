@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,9 +40,11 @@ import ru.homebug.remember.ui.theme.Brass
 import ru.homebug.remember.ui.theme.Graphite
 import ru.homebug.remember.ui.theme.Muted
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionsScreen(
     data: AppData,
+    refreshing: Boolean,
     onRefresh: () -> Unit,
     onPay: (Int) -> Unit,
     onAdd: () -> Unit,
@@ -50,35 +54,43 @@ fun SubscriptionsScreen(
             ScreenHeader(
                 title = "Подписки",
                 subtitle = "Всего: ${data.subscriptions.size}",
-                loading = data.loading,
+                loading = data.loading || refreshing,
                 onRefresh = onRefresh,
             )
 
-            when {
-                data.subscriptions.isEmpty() && data.loading ->
-                    LoadingState(Modifier.fillMaxSize())
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when {
+                    data.subscriptions.isEmpty() && data.loading ->
+                        LoadingState(Modifier.fillMaxSize())
 
-                data.subscriptions.isEmpty() -> EmptyState(
-                    title = "Подписок пока нет",
-                    hint = "Добавьте сервис с суммой и датой следующего платежа",
-                    modifier = Modifier.fillMaxSize(),
-                )
+                    data.subscriptions.isEmpty() -> EmptyState(
+                        title = "Подписок пока нет",
+                        hint = "Добавьте сервис с суммой и датой следующего платежа",
+                        modifier = Modifier.fillMaxSize(),
+                    )
 
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 96.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(data.subscriptions, key = { it.id }) { subscription ->
-                        SubscriptionCard(
-                            subscription = subscription,
-                            onPay = { onPay(subscription.id) },
-                        )
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 96.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(data.subscriptions, key = { it.id }) { subscription ->
+                            SubscriptionCard(
+                                subscription = subscription,
+                                onPay = { onPay(subscription.id) },
+                            )
+                        }
                     }
                 }
             }

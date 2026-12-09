@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,9 +39,11 @@ import ru.homebug.remember.ui.theme.Brass
 import ru.homebug.remember.ui.theme.Danger
 import ru.homebug.remember.ui.theme.Muted
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     data: AppData,
+    refreshing: Boolean,
     onRefresh: () -> Unit,
     onPayServer: (Int) -> Unit,
     onPaySubscription: (Int) -> Unit,
@@ -50,103 +54,111 @@ fun DashboardScreen(
         ScreenHeader(
             title = "Обзор",
             subtitle = data.profile?.let { "@${it.username}" } ?: "Серверы, подписки и платежи",
-            loading = data.loading,
+            loading = data.loading || refreshing,
             onRefresh = onRefresh,
         )
 
-        if (dashboard == null) {
-            if (data.loading) {
-                LoadingState(Modifier.fillMaxSize())
-            } else {
-                EmptyState(
-                    title = "Нет данных",
-                    hint = "Потяните обновление или проверьте связь с сервером",
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatCard(
-                            label = "Сегодня",
-                            value = formatMoney(dashboard.totalToday),
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatCard(
-                            label = "Ближайшие",
-                            value = formatMoney(dashboard.totalSoon),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatCard(
-                            label = "Просрочено",
-                            value = formatMoney(dashboard.totalOverdue),
-                            hint = if (dashboard.totalOverdue > 0) "Требует внимания" else "Всё в порядке",
-                            accent = if (dashboard.totalOverdue > 0) Danger else Brass,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatCard(
-                            label = "Активно",
-                            value = "${dashboard.activeServers} · ${dashboard.activeSubscriptions}",
-                            hint = "серверов и подписок",
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                item { SectionTitle("Ближайшие платежи") }
-
-                if (dashboard.upcoming.isEmpty()) {
-                    item {
-                        EmptyState(
-                            title = "Платежей впереди нет",
-                            hint = "Добавьте сервер или подписку, чтобы видеть график",
-                        )
-                    }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            if (dashboard == null) {
+                if (data.loading) {
+                    LoadingState(Modifier.fillMaxSize())
                 } else {
-                    items(
-                        items = dashboard.upcoming,
-                        key = { "${it.targetType}-${it.targetId}" },
-                    ) { entry ->
-                        UpcomingPaymentCard(
-                            entry = entry,
-                            onPay = {
-                                if (entry.targetType == "subscription") {
-                                    onPaySubscription(entry.targetId)
-                                } else {
-                                    onPayServer(entry.targetId)
-                                }
-                            },
-                        )
-                    }
+                    EmptyState(
+                        title = "Нет данных",
+                        hint = "Потяните обновление или проверьте связь с сервером",
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatCard(
+                                label = "Сегодня",
+                                value = formatMoney(dashboard.totalToday),
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatCard(
+                                label = "Ближайшие",
+                                value = formatMoney(dashboard.totalSoon),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatCard(
+                                label = "Просрочено",
+                                value = formatMoney(dashboard.totalOverdue),
+                                hint = if (dashboard.totalOverdue > 0) "Требует внимания" else "Всё в порядке",
+                                accent = if (dashboard.totalOverdue > 0) Danger else Brass,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatCard(
+                                label = "Активно",
+                                value = "${dashboard.activeServers} · ${dashboard.activeSubscriptions}",
+                                hint = "серверов и подписок",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
 
-                if (dashboard.remindersUpcoming.isNotEmpty()) {
-                    item { SectionTitle("Напоминания") }
-                    items(
-                        items = dashboard.remindersUpcoming,
-                        key = { "reminder-${it.id}" },
-                    ) { reminder ->
-                        RememberCard {
-                            Text(
-                                text = reminder.title,
-                                style = MaterialTheme.typography.titleMedium,
+                    item { SectionTitle("Ближайшие платежи") }
+
+                    if (dashboard.upcoming.isEmpty()) {
+                        item {
+                            EmptyState(
+                                title = "Платежей впереди нет",
+                                hint = "Добавьте сервер или подписку, чтобы видеть график",
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = reminderSchedule(reminder) +
-                                    " · " + formatDateTime(reminder.nextAt),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
+                        }
+                    } else {
+                        items(
+                            items = dashboard.upcoming,
+                            key = { "${it.targetType}-${it.targetId}" },
+                        ) { entry ->
+                            UpcomingPaymentCard(
+                                entry = entry,
+                                onPay = {
+                                    if (entry.targetType == "subscription") {
+                                        onPaySubscription(entry.targetId)
+                                    } else {
+                                        onPayServer(entry.targetId)
+                                    }
+                                },
                             )
+                        }
+                    }
+
+                    if (dashboard.remindersUpcoming.isNotEmpty()) {
+                        item { SectionTitle("Напоминания") }
+                        items(
+                            items = dashboard.remindersUpcoming,
+                            key = { "reminder-${it.id}" },
+                        ) { reminder ->
+                            RememberCard {
+                                Text(
+                                    text = reminder.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = reminderSchedule(reminder) +
+                                        " · " + formatDateTime(reminder.nextAt),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Muted,
+                                )
+                            }
                         }
                     }
                 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 import ru.homebug.remember.data.AppGraph
 import ru.homebug.remember.data.Dashboard
 import ru.homebug.remember.data.Device
@@ -53,6 +54,12 @@ data class AppData(
     val devices: List<Device> = emptyList(),
     val profile: Profile? = null,
     val loading: Boolean = false,
+    val dashboardRefreshing: Boolean = false,
+    val serversRefreshing: Boolean = false,
+    val subscriptionsRefreshing: Boolean = false,
+    val remindersRefreshing: Boolean = false,
+    val expensesRefreshing: Boolean = false,
+    val paymentsRefreshing: Boolean = false,
 )
 
 /** Holds authentication state and the shared data snapshot for all screens. */
@@ -70,6 +77,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _update = MutableStateFlow(UpdateUiState())
     val update = _update.asStateFlow()
+
+    private val _admin = MutableStateFlow(AdminState())
+    val admin = _admin.asStateFlow()
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
@@ -235,6 +245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _auth.value = AuthState(mode = AuthMode.Credentials)
             _data.value = AppData()
             _update.value = UpdateUiState()
+            _admin.value = AdminState()
         }
     }
 
@@ -260,6 +271,148 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { PushRegistrar.register(repository) }
             loadAllInternal()
+        }
+    }
+
+    fun refreshDashboard() = refreshPart(
+        start = { it.copy(dashboardRefreshing = true) },
+        finish = { it.copy(dashboardRefreshing = false) },
+    ) {
+        val dashboard = repository.dashboard()
+        _data.update { it.copy(dashboard = dashboard) }
+    }
+
+    fun refreshServers() = refreshPart(
+        start = { it.copy(serversRefreshing = true) },
+        finish = { it.copy(serversRefreshing = false) },
+    ) {
+        val servers = repository.servers()
+        _data.update { it.copy(servers = servers) }
+    }
+
+    fun refreshSubscriptions() = refreshPart(
+        start = { it.copy(subscriptionsRefreshing = true) },
+        finish = { it.copy(subscriptionsRefreshing = false) },
+    ) {
+        val subscriptions = repository.subscriptions()
+        _data.update { it.copy(subscriptions = subscriptions) }
+    }
+
+    fun refreshReminders() = refreshPart(
+        start = { it.copy(remindersRefreshing = true) },
+        finish = { it.copy(remindersRefreshing = false) },
+    ) {
+        val reminders = repository.reminders()
+        _data.update { it.copy(reminders = reminders) }
+    }
+
+    fun refreshExpenses() = refreshPart(
+        start = { it.copy(expensesRefreshing = true) },
+        finish = { it.copy(expensesRefreshing = false) },
+    ) {
+        val expenses = repository.expenses()
+        _data.update { it.copy(expenses = expenses) }
+    }
+
+    fun refreshPayments() = refreshPart(
+        start = { it.copy(paymentsRefreshing = true) },
+        finish = { it.copy(paymentsRefreshing = false) },
+    ) {
+        val payments = repository.payments()
+        _data.update { it.copy(payments = payments) }
+    }
+
+    private fun refreshPart(
+        start: (AppData) -> AppData,
+        finish: (AppData) -> AppData,
+        block: suspend () -> Unit,
+    ) {
+        viewModelScope.launch {
+            _data.update(start)
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: SessionExpiredException) {
+                forceLogout()
+            } catch (error: Exception) {
+                messageChannel.send(error.userMessage())
+            } finally {
+                _data.update(finish)
+            }
+        }
+    }
+
+    // --- Theme and admin --------------------------------------------------
+
+    fun setTheme(theme: String) {
+        val previous = _data.value.profile?.theme
+        _data.update { data ->
+            data.copy(profile = data.profile?.copy(theme = theme))
+        }
+        viewModelScope.launch {
+            try {
+                repository.setTheme(theme)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: SessionExpiredException) {
+                forceLogout()
+            } catch (error: Exception) {
+                _data.update { data ->
+                    val profile = data.profile
+                    if (profile == null) data else data.copy(profile = profile.copy(theme = previous))
+                }
+                messageChannel.send(error.userMessage())
+            }
+        }
+    }
+
+    fun loadAdmin() {
+        viewModelScope.launch { loadAdminInternal() }
+    }
+
+    private suspend fun loadAdminInternal() {
+        _admin.update { it.copy(loading = true, error = null) }
+        try {
+            coroutineScope {
+                val status = async { repository.adminStatus() }
+                val settings = async { repository.adminSettings() }
+                _admin.value = AdminState(
+                    status = status.await(),
+                    settings = settings.await(),
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: SessionExpiredException) {
+            forceLogout()
+        } catch (error: Exception) {
+            _admin.update { it.copy(loading = false, error = error.userMessage()) }
+        }
+    }
+
+    fun startBot() = adminAction("Бот запущен") { repository.startBot() }
+
+    fun stopBot() = adminAction("Бот остановлен") { repository.stopBot() }
+
+    fun saveAdminSettings(values: Map<String, JsonElement>) = adminAction("Настройки сохранены") {
+        repository.saveAdminSettings(values)
+    }
+
+    private fun adminAction(message: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _admin.update { it.copy(saving = true, error = null) }
+            try {
+                block()
+                messageChannel.send(message)
+                loadAdminInternal()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: SessionExpiredException) {
+                forceLogout()
+            } catch (error: Exception) {
+                _admin.update { it.copy(saving = false, error = error.userMessage()) }
+            }
         }
     }
 
@@ -448,6 +601,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         _data.value = AppData()
         _update.value = UpdateUiState()
+        _admin.value = AdminState()
     }
 
     private fun deviceName(): String {

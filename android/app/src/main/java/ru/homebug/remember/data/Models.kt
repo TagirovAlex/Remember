@@ -2,6 +2,7 @@ package ru.homebug.remember.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 // --- Auth requests and responses -----------------------------------------
 
@@ -46,6 +47,37 @@ data class Profile(
     val role: String = "user",
     val theme: String? = null,
     @SerialName("telegram_id_confirmed") val telegramIdConfirmed: Boolean = false,
+)
+
+@Serializable
+data class AdminBotStatus(
+    val running: Boolean = false,
+    val connected: Boolean = false,
+    val username: String? = null,
+    val error: String? = null,
+    val enabled: Boolean = false,
+)
+
+@Serializable
+data class AdminCounts(
+    val users: Int = 0,
+    val devices: Int = 0,
+    val servers: Int = 0,
+    val subscriptions: Int = 0,
+)
+
+@Serializable
+data class AdminStatus(
+    val bot: AdminBotStatus = AdminBotStatus(),
+    val counts: AdminCounts = AdminCounts(),
+)
+
+@Serializable
+data class AdminSetting(
+    val key: String,
+    val description: String = "",
+    val type: String = "str",
+    val value: JsonElement? = null,
 )
 
 @Serializable
@@ -230,6 +262,12 @@ data class PushTokenRequest(
 
 @Serializable
 data class PushEnabledRequest(val enabled: Boolean)
+
+@Serializable
+data class ThemePatch(val theme: String)
+
+@Serializable
+data class AdminSettingsPatch(val values: Map<String, JsonElement>)
 
 @Serializable
 data class ItemsResponse<T>(

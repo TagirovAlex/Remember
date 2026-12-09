@@ -2,6 +2,7 @@ package ru.homebug.remember.data
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonElement
 import ru.homebug.remember.BuildConfig
 
 /**
@@ -75,6 +76,26 @@ class Repository(
     suspend fun dashboard(): Dashboard = authed { api.dashboard(it) }
 
     suspend fun me(): Profile = authed { api.me(it) }
+
+    suspend fun setTheme(theme: String) {
+        authed { api.updateTheme(it, theme) }
+    }
+
+    suspend fun adminStatus(): AdminStatus = authed { api.adminStatus(it) }
+
+    suspend fun adminSettings(): List<AdminSetting> = authed { api.adminSettings(it) }
+
+    suspend fun saveAdminSettings(values: Map<String, JsonElement>) {
+        authed { api.updateAdminSettings(it, values) }
+    }
+
+    suspend fun startBot() {
+        authed { api.startBot(it) }
+    }
+
+    suspend fun stopBot() {
+        authed { api.stopBot(it) }
+    }
 
     suspend fun servers(): List<Server> = authed { api.servers(it) }
 

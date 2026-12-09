@@ -8,6 +8,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -58,6 +59,42 @@ class ApiClient(private val baseUrl: String) {
 
     suspend fun me(token: String): Profile =
         call("GET", "me", token, null, Profile.serializer())
+
+    suspend fun updateTheme(token: String, theme: String) {
+        withContext(Dispatchers.IO) {
+            request("PATCH", "me", json.encodeToString(ThemePatch(theme)), token, emptyMap())
+        }
+    }
+
+    suspend fun adminStatus(token: String): AdminStatus =
+        call("GET", "admin/status", token, null, AdminStatus.serializer())
+
+    suspend fun adminSettings(token: String): List<AdminSetting> =
+        items("admin/settings", token, AdminSetting.serializer())
+
+    suspend fun updateAdminSettings(token: String, values: Map<String, JsonElement>) {
+        withContext(Dispatchers.IO) {
+            request(
+                "PATCH",
+                "admin/settings",
+                json.encodeToString(AdminSettingsPatch(values)),
+                token,
+                emptyMap(),
+            )
+        }
+    }
+
+    suspend fun startBot(token: String) {
+        withContext(Dispatchers.IO) {
+            request("POST", "admin/bot/start", null, token, emptyMap())
+        }
+    }
+
+    suspend fun stopBot(token: String) {
+        withContext(Dispatchers.IO) {
+            request("POST", "admin/bot/stop", null, token, emptyMap())
+        }
+    }
 
     suspend fun dashboard(token: String): Dashboard =
         call("GET", "dashboard", token, null, Dashboard.serializer())
