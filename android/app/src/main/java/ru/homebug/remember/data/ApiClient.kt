@@ -32,6 +32,13 @@ class ApiClient(private val baseUrl: String) {
         encodeDefaults = true
     }
 
+    /** Patch payloads must carry explicit nulls so cleared optional fields are reset. */
+    private val patchJson = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = true
+        encodeDefaults = true
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(40, TimeUnit.SECONDS)
@@ -81,6 +88,15 @@ class ApiClient(private val baseUrl: String) {
 
     suspend fun toggleReminder(token: String, id: Int): Reminder =
         call("POST", "reminders/$id/toggle", token, "{}", Reminder.serializer())
+
+    suspend fun patchReminder(token: String, id: Int, payload: ReminderPatch): Reminder =
+        call(
+            "PATCH",
+            "reminders/$id",
+            token,
+            patchJson.encodeToString(payload),
+            Reminder.serializer(),
+        )
 
     suspend fun deleteReminder(token: String, id: Int): DeleteResult =
         call("DELETE", "reminders/$id", token, null, DeleteResult.serializer())

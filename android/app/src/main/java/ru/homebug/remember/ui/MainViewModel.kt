@@ -21,12 +21,14 @@ import ru.homebug.remember.data.ExpenseCreate
 import ru.homebug.remember.data.Payment
 import ru.homebug.remember.data.Profile
 import ru.homebug.remember.data.Reminder
+import ru.homebug.remember.data.ReminderPatch
 import ru.homebug.remember.data.Repository
 import ru.homebug.remember.data.Server
 import ru.homebug.remember.data.ServerCreate
 import ru.homebug.remember.data.SessionExpiredException
 import ru.homebug.remember.data.Subscription
 import ru.homebug.remember.data.SubscriptionCreate
+import ru.homebug.remember.data.update.InstallResult
 import ru.homebug.remember.data.userMessage
 import ru.homebug.remember.push.PushRegistrar
 
@@ -57,12 +59,17 @@ data class AppData(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: Repository = AppGraph.repository(application)
+    private val updateChecker = AppGraph.updateChecker(application)
+    private val updateRepository = AppGraph.updateRepository(application)
 
     private val _auth = MutableStateFlow(AuthState())
     val auth = _auth.asStateFlow()
 
     private val _data = MutableStateFlow(AppData())
     val data = _data.asStateFlow()
+
+    private val _update = MutableStateFlow(UpdateUiState())
+    val update = _update.asStateFlow()
 
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
@@ -227,6 +234,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.session.clearAll()
             _auth.value = AuthState(mode = AuthMode.Credentials)
             _data.value = AppData()
+            _update.value = UpdateUiState()
         }
     }
 
@@ -241,16 +249,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         _data.value = AppData()
-        loadAllInternal()
         runCatching { PushRegistrar.register(repository) }
+        loadAllInternal()
+        checkForUpdates()
     }
 
     // --- Data -------------------------------------------------------------
 
     fun refresh() {
         viewModelScope.launch {
-            loadAllInternal()
             runCatching { PushRegistrar.register(repository) }
+            loadAllInternal()
+        }
+    }
+
+    // --- Updates ----------------------------------------------------------
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            val manifest = runCatching { updateChecker.check() }.getOrNull() ?: return@launch
+            if (_auth.value.mode != AuthMode.Authenticated) return@launch
+            _update.value = UpdateUiState(manifest = manifest)
+        }
+    }
+
+    fun dismissUpdate() {
+        if (_update.value.manifest?.mandatory == true) return
+        _update.value = UpdateUiState()
+    }
+
+    fun downloadAndInstallUpdate() {
+        val manifest = _update.value.manifest ?: return
+        if (_update.value.downloading) return
+
+        viewModelScope.launch {
+            _update.update { it.copy(downloading = true, progress = 0f, error = null) }
+            try {
+                val existing = _update.value.file
+                val file = if (existing != null && updateRepository.verify(existing, manifest.sha256)) {
+                    existing
+                } else {
+                    updateRepository.download(manifest) { progress ->
+                        _update.update { it.copy(progress = progress) }
+                    }
+                }
+                _update.update { it.copy(downloading = false, progress = 1f, file = file) }
+
+                when (updateRepository.install(file)) {
+                    InstallResult.Started -> Unit
+                    InstallResult.NeedsPermission -> _update.update {
+                        it.copy(
+                            error = "Разрешите установку из неизвестных источников " +
+                                "и нажмите «Установить» ещё раз",
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _update.update {
+                    it.copy(
+                        downloading = false,
+                        error = error.message ?: "Не удалось загрузить обновление",
+                        file = null,
+                    )
+                }
+            }
         }
     }
 
@@ -320,6 +384,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         messageChannel.send("Напоминание обновлено")
     }
 
+    fun updateReminder(id: Int, payload: ReminderPatch, onSuccess: () -> Unit) = runAction {
+        repository.updateReminder(id, payload)
+        messageChannel.send("Напоминание обновлено")
+        onSuccess()
+    }
+
     fun deleteReminder(id: Int) = runAction {
         repository.deleteReminder(id)
         messageChannel.send("Напоминание удалено")
@@ -366,6 +436,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             error = "Сессия истекла. Войдите снова",
         )
         _data.value = AppData()
+        _update.value = UpdateUiState()
     }
 
     private fun deviceName(): String {

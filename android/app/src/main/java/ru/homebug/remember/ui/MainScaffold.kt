@@ -33,6 +33,7 @@ import ru.homebug.remember.ui.screens.ExpenseFormScreen
 import ru.homebug.remember.ui.screens.ExpensesScreen
 import ru.homebug.remember.ui.screens.MoreScreen
 import ru.homebug.remember.ui.screens.PaymentsScreen
+import ru.homebug.remember.ui.screens.ReminderFormScreen
 import ru.homebug.remember.ui.screens.RemindersScreen
 import ru.homebug.remember.ui.screens.ServerFormScreen
 import ru.homebug.remember.ui.screens.ServersScreen
@@ -58,6 +59,7 @@ private object Route {
     const val Expenses = "expenses"
     const val Devices = "devices"
     const val Payments = "payments"
+    const val ReminderForm = "reminder_form"
 }
 
 @Composable
@@ -67,8 +69,10 @@ fun MainScaffold(
     onOpenRemindersHandled: () -> Unit = {},
 ) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
     var tabName by rememberSaveable { mutableStateOf(Tab.Overview.name) }
     var route by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingReminderId by rememberSaveable { mutableStateOf<Int?>(null) }
     val tab = runCatching { Tab.valueOf(tabName) }.getOrDefault(Tab.Overview)
 
     LaunchedEffect(openReminders) {
@@ -121,6 +125,21 @@ fun MainScaffold(
             onBack = { route = null },
             onRefresh = vm::refresh,
         )
+
+        Route.ReminderForm -> {
+            val reminder = data.reminders.firstOrNull { it.id == editingReminderId }
+            if (reminder == null) {
+                LaunchedEffect(Unit) { route = null }
+            } else {
+                ReminderFormScreen(
+                    reminder = reminder,
+                    onBack = { route = null },
+                    onSave = { payload ->
+                        vm.updateReminder(reminder.id, payload) { route = null }
+                    },
+                )
+            }
+        }
 
         else -> Scaffold(
             containerColor = Graphite,
@@ -193,6 +212,10 @@ fun MainScaffold(
                         data = data,
                         onRefresh = vm::refresh,
                         onToggle = vm::toggleReminder,
+                        onEdit = { id ->
+                            editingReminderId = id
+                            route = Route.ReminderForm
+                        },
                         onDelete = vm::deleteReminder,
                     )
 
@@ -208,4 +231,10 @@ fun MainScaffold(
             }
         }
     }
+
+    UpdateDialog(
+        state = update,
+        onUpdate = vm::downloadAndInstallUpdate,
+        onDismiss = vm::dismissUpdate,
+    )
 }

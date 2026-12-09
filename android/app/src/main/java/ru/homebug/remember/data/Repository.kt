@@ -99,6 +99,9 @@ class Repository(
     suspend fun toggleReminder(id: Int): Reminder =
         authed { api.toggleReminder(it, id) }
 
+    suspend fun updateReminder(id: Int, payload: ReminderPatch): Reminder =
+        authed { api.patchReminder(it, id, payload) }
+
     suspend fun deleteReminder(id: Int): DeleteResult =
         authed { api.deleteReminder(it, id) }
 

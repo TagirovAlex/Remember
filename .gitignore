@@ -23,6 +23,9 @@ dist/
 local.properties
 *.apk
 *.aab
+*.jks
+*.keystore
+android/keystore.properties
 
 # Tests / coverage
 .coverage

@@ -197,6 +197,20 @@ data class ExpenseCreate(
 )
 
 @Serializable
+data class ReminderPatch(
+    val title: String? = null,
+    val notes: String? = null,
+    @SerialName("start_date") val startDate: String? = null,
+    @SerialName("start_time") val startTime: String? = null,
+    val recurrence: String? = null,
+    val weekdays: List<Int>? = null,
+    @SerialName("month_day") val monthDay: Int? = null,
+    @SerialName("interval_days") val intervalDays: Int? = null,
+    @SerialName("ends_on") val endsOn: String? = null,
+    @SerialName("is_active") val isActive: Boolean? = null,
+)
+
+@Serializable
 data class PayResult(
     val status: String? = null,
     val already: Boolean = false,
