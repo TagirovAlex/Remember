@@ -45,6 +45,11 @@ _COLUMN_DEFS: dict[str, list[tuple[str, str]]] = {
         ("image", "VARCHAR(255)"),
     ],
     "bot_subscribers": [("user_id", "INTEGER REFERENCES users(id) ON DELETE SET NULL")],
+    "devices": [
+        ("fcm_token", "TEXT"),
+        ("push_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
+        ("push_updated_at", "DATETIME"),
+    ],
 }
 
 _OWNER_TABLES = ("servers", "subscriptions", "one_time_expenses")
@@ -207,6 +212,10 @@ async def migrate_schema(session: AsyncSession) -> None:
 
     for table, columns in _COLUMN_DEFS.items():
         existing = await _table_columns(session, table)
+        if not existing:
+            # The table is absent in an old database; create_all adds it with
+            # every current column on the next start.
+            continue
         for name, definition in columns:
             if name in existing:
                 continue

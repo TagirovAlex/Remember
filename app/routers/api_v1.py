@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -104,6 +104,18 @@ class RefreshPayload(BaseModel):
     """Opaque device token for renewing an access token without credentials."""
 
     device_token: str = Field(min_length=1)
+
+
+class PushTokenPayload(BaseModel):
+    """FCM registration token reported by the mobile client."""
+
+    fcm_token: str = Field(min_length=1, max_length=4096)
+
+
+class PushTogglePayload(BaseModel):
+    """Whether push notifications are enabled for a device."""
+
+    enabled: bool
 
 
 class PayPayload(BaseModel):
@@ -441,6 +453,8 @@ def _device_dict(device: Device, current_hash: str | None) -> dict:
         "current": (
             current_hash is not None and device.token_hash == current_hash
         ),
+        "push_enabled": device.push_enabled,
+        "has_push_token": bool(device.fcm_token),
     }
 
 
@@ -612,17 +626,92 @@ async def list_devices(
     return {"items": items, "total": len(items)}
 
 
+async def _get_owned_device(
+    session: AsyncSession, device_id: int, user_id: int
+) -> Device:
+    """Load the user's non-revoked device or raise 404."""
+    device = await session.get(Device, device_id)
+    if device is None or device.user_id != user_id or device.revoked_at is not None:
+        raise HTTPException(status_code=404, detail="Устройство не найдено")
+    return device
+
+
+def _push_state(device: Device, status: str = "ok") -> dict:
+    return {
+        "status": status,
+        "push_enabled": device.push_enabled,
+        "has_push_token": bool(device.fcm_token),
+    }
+
+
+@router.post("/devices/{device_id}/push")
+async def register_push_token(
+    device_id: int,
+    payload: PushTokenPayload,
+    user: UserDep,
+    session: SessionDep,
+) -> dict:
+    """Store an FCM token for the device and move it off any other device."""
+    device = await _get_owned_device(session, device_id, user.id)
+    first_binding = device.fcm_token is None
+    now = datetime.now(UTC)
+    await session.execute(
+        update(Device)
+        .where(Device.fcm_token == payload.fcm_token, Device.id != device.id)
+        .values(fcm_token=None, push_updated_at=now)
+    )
+    device.fcm_token = payload.fcm_token
+    if first_binding:
+        device.push_enabled = True
+    device.push_updated_at = now
+    await session.commit()
+    await session.refresh(device)
+    return _push_state(device)
+
+
+@router.patch("/devices/{device_id}/push")
+async def update_push_settings(
+    device_id: int,
+    payload: PushTogglePayload,
+    user: UserDep,
+    session: SessionDep,
+) -> dict:
+    """Enable or disable push notifications for the device."""
+    device = await _get_owned_device(session, device_id, user.id)
+    device.push_enabled = payload.enabled
+    device.push_updated_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(device)
+    return _push_state(device)
+
+
+@router.delete("/devices/{device_id}/push")
+async def clear_push_token(
+    device_id: int, user: UserDep, session: SessionDep
+) -> dict:
+    """Forget the device's FCM token (e.g. the user logged out)."""
+    device = await _get_owned_device(session, device_id, user.id)
+    device.fcm_token = None
+    device.push_updated_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(device)
+    return _push_state(device)
+
+
 @router.delete("/devices/{device_id}")
 async def revoke_device(
     device_id: int, user: UserDep, session: SessionDep
 ) -> dict:
-    """Soft-revoke one of the user's remembered devices."""
+    """Soft-revoke one of the user's remembered devices and its push token."""
     device = await session.get(Device, device_id)
     if device is None or device.user_id != user.id:
         raise HTTPException(status_code=404, detail="Устройство не найдено")
+    now = datetime.now(UTC)
     if device.revoked_at is None:
-        device.revoked_at = datetime.now(UTC)
-        await session.commit()
+        device.revoked_at = now
+    device.fcm_token = None
+    device.push_updated_at = now
+    await session.commit()
     return {"status": "revoked"}
 
 

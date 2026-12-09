@@ -36,6 +36,8 @@ htmlcov/
 !.env.example
 data/*
 !data/.gitkeep
+secrets/
+android/app/google-services.json
 
 # Manual cleanup quarantine (junk awaiting review/deletion)
 _unnecessary/

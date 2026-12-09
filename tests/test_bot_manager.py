@@ -14,6 +14,7 @@ from app.bot.manager import BotManager, bot_manager
 from app.config import settings
 from app.models import Base
 from app.scheduler import Sender, drop_slots, plan_jobs
+from app.services.reminder_delivery import get_telegram_sender
 from app.services.settings import ensure_defaults, set_setting
 
 
@@ -150,7 +151,7 @@ async def harness(factory):
     scheduler = _FakeScheduler()
     senders: dict[str, Sender] = {}
     manager = BotManager()
-    manager.configure(factory, scheduler, senders)
+    manager.configure(factory)
     yield _Harness(manager, factory, scheduler, senders)
     await manager.stop()
 
@@ -188,7 +189,9 @@ async def test_start_without_token_returns_false(harness, monkeypatch):
     assert await harness.manager.start() is False
     assert harness.manager.is_running() is False
     assert recorder.calls == []
-    assert harness.senders == {}
+    assert get_telegram_sender("morning") is None
+    assert get_telegram_sender("evening") is None
+    assert get_telegram_sender("reminder") is None
 
 
 async def test_start_with_token_starts_polling_and_arms_slots(harness, monkeypatch):
@@ -210,9 +213,11 @@ async def test_start_with_token_starts_polling_and_arms_slots(harness, monkeypat
     assert harness.manager.polling_task is not None
     assert recorder.dispatcher.started is True
     assert recorder.dispatcher.handle_signals is False
-    assert set(harness.senders) == {"morning", "evening"}
-    assert harness.scheduler.get_job("remember-morning") is not None
-    assert harness.scheduler.get_job("remember-evening") is not None
+    assert get_telegram_sender("morning") is not None
+    assert get_telegram_sender("evening") is not None
+    assert get_telegram_sender("reminder") is not None
+    # The bot never owns scheduled jobs.
+    assert harness.scheduler._jobs == {}
 
     assert await harness.manager.stop() is True
     assert harness.manager.is_running() is False
@@ -221,9 +226,10 @@ async def test_start_with_token_starts_polling_and_arms_slots(harness, monkeypat
     assert harness.manager.status()["bot_info"] is None
     assert recorder.dispatcher.stopped is True
     assert recorder.bot.session.closed is True
-    assert harness.senders == {}
-    assert harness.scheduler.get_job("remember-morning") is None
-    assert harness.scheduler.get_job("remember-evening") is None
+    assert get_telegram_sender("morning") is None
+    assert get_telegram_sender("evening") is None
+    assert get_telegram_sender("reminder") is None
+    assert harness.scheduler._jobs == {}
     assert harness.manager.polling_task is None
 
 
@@ -265,7 +271,9 @@ async def test_start_stop_idempotent(harness, monkeypatch):
     assert await harness.manager.stop() is True
     assert await harness.manager.stop() is True
     assert harness.manager.is_running() is False
-    assert harness.senders == {}
+    assert get_telegram_sender("morning") is None
+    assert get_telegram_sender("evening") is None
+    assert get_telegram_sender("reminder") is None
 
 
 async def test_apply_disabled_does_not_start(harness, monkeypatch):
@@ -279,7 +287,7 @@ async def test_apply_disabled_does_not_start(harness, monkeypatch):
     assert result == "already-stopped"
     assert harness.manager.is_running() is False
     assert recorder.calls == []
-    assert harness.senders == {}
+    assert get_telegram_sender("morning") is None
 
 
 async def test_apply_enabled_starts(harness, monkeypatch):
@@ -294,7 +302,9 @@ async def test_apply_enabled_starts(harness, monkeypatch):
     await asyncio.sleep(0)
     assert harness.manager.is_running() is True
     assert recorder.dispatcher.started is True
-    assert set(harness.senders) == {"morning", "evening"}
+    assert get_telegram_sender("morning") is not None
+    assert get_telegram_sender("evening") is not None
+    assert get_telegram_sender("reminder") is not None
 
 
 async def test_apply_enabled_without_token(harness, monkeypatch):
@@ -407,7 +417,9 @@ async def test_apply_disabled_stops_running(harness, monkeypatch):
     assert result == "stopped"
     assert harness.manager.is_running() is False
     assert recorder.bot.session.closed is True
-    assert harness.senders == {}
+    assert get_telegram_sender("morning") is None
+    assert get_telegram_sender("evening") is None
+    assert get_telegram_sender("reminder") is None
 
 
 async def test_drop_slots_removes_only_requested_keys(harness):
@@ -448,9 +460,10 @@ async def test_polling_failure_sets_error_without_crashing(harness, monkeypatch)
     assert harness.manager.status()["bot_info"] is None
     assert recorder.dispatcher.started is True
     assert recorder.bot.session.closed is True
-    assert harness.senders == {}
-    assert harness.scheduler.get_job("remember-morning") is None
-    assert harness.scheduler.get_job("remember-evening") is None
+    assert get_telegram_sender("morning") is None
+    assert get_telegram_sender("evening") is None
+    assert get_telegram_sender("reminder") is None
+    assert harness.scheduler.get_job("remember-reminders") is None
 
 
 async def test_start_get_me_failure_sets_error(harness, monkeypatch):
@@ -468,9 +481,10 @@ async def test_start_get_me_failure_sets_error(harness, monkeypatch):
     assert recorder.bot.get_me_calls == 1
     assert recorder.dispatcher.started is False
     assert recorder.bot.session.closed is True
-    assert harness.senders == {}
-    assert harness.scheduler.get_job("remember-morning") is None
-    assert harness.scheduler.get_job("remember-evening") is None
+    assert get_telegram_sender("morning") is None
+    assert get_telegram_sender("evening") is None
+    assert get_telegram_sender("reminder") is None
+    assert harness.scheduler.get_job("remember-reminders") is None
 
 
 async def test_stop_clears_error_and_connected(harness, monkeypatch):
@@ -518,6 +532,23 @@ async def test_start_build_failure_sets_error(harness, monkeypatch):
     assert harness.manager.polling_task is None
 
 
+async def test_bot_start_stop_leaves_reminder_job_untouched(harness, monkeypatch):
+    """The application owns the reminder job; the bot must not duplicate it."""
+    monkeypatch.setattr(settings, "bot_token", "123:test")
+    recorder = _BuildRecorder()
+    monkeypatch.setattr("app.bot.manager.build_bot", recorder.build_bot)
+    monkeypatch.setattr("app.bot.manager.build_dispatcher", recorder.build_dispatcher)
+    harness.scheduler.add_job(lambda: None, id="remember-reminders")
+
+    assert await harness.manager.start() is True
+    assert harness.scheduler.get_job("remember-reminders") is not None
+    assert len(harness.scheduler._jobs) == 1
+
+    assert await harness.manager.stop() is True
+    assert harness.scheduler.get_job("remember-reminders") is not None
+    assert len(harness.scheduler._jobs) == 1
+
+
 async def test_successful_restart_clears_error(harness, monkeypatch):
     monkeypatch.setattr(settings, "bot_token", "123:test")
     failing = _BuildRecorder(polling_error=RuntimeError("boom"))
@@ -537,7 +568,9 @@ async def test_successful_restart_clears_error(harness, monkeypatch):
     assert harness.manager.status()["error"] is None
     assert harness.manager.status()["connected"] is True
     assert harness.manager.is_running() is True
-    assert set(harness.senders) == {"morning", "evening"}
+    assert get_telegram_sender("morning") is not None
+    assert get_telegram_sender("evening") is not None
+    assert get_telegram_sender("reminder") is not None
 
     assert await harness.manager.stop() is True
     assert harness.manager.status()["error"] is None

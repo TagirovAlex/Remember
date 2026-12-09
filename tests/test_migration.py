@@ -189,6 +189,56 @@ async def test_migrate_schema_adds_columns_and_backfills(engine, factory):
         assert version.scalar() == "3"
 
 
+OLD_DEVICES_SCHEMA = """
+CREATE TABLE devices (
+    id INTEGER NOT NULL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    name VARCHAR(100),
+    platform VARCHAR(20) NOT NULL,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    session_epoch INTEGER NOT NULL,
+    created_at DATETIME NOT NULL,
+    last_seen_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    revoked_at DATETIME
+);
+"""
+
+
+async def test_migrate_schema_adds_push_columns_to_existing_devices():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    async with engine.begin() as conn:
+        for statement in OLD_SCHEMA.split(";"):
+            if statement.strip():
+                await conn.execute(text(statement))
+        await conn.execute(text(OLD_DEVICES_SCHEMA))
+        await conn.execute(
+            text(
+                "INSERT INTO devices (id, user_id, platform, token_hash, "
+                "session_epoch, created_at, last_seen_at, expires_at) "
+                "VALUES (1, 1, 'android', 'hash', 0, "
+                "'2026-01-01 00:00:00', '2026-01-01 00:00:00', "
+                "'2027-01-01 00:00:00')"
+            )
+        )
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        await migrate_schema(session)
+    async with factory() as session:
+        columns = await _columns(session, "devices")
+        assert {"fcm_token", "push_enabled", "push_updated_at"} <= columns
+        row = (
+            await session.execute(
+                text(
+                    "SELECT fcm_token, push_enabled, push_updated_at "
+                    "FROM devices WHERE id=1"
+                )
+            )
+        ).one()
+        assert row == (None, 1, None)
+    await engine.dispose()
+
+
 async def test_migrate_schema_fallback_to_first_user(factory):
     async with factory() as session:
         await migrate_schema(session)

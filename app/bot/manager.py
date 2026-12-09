@@ -1,42 +1,35 @@
-"""BotManager: start/stop the Telegram polling and digest slots from settings.
+"""BotManager: start/stop Telegram polling and register its channel.
 
 The manager owns the aiogram Bot/Dispatcher lifecycle. It is a process-wide
 singleton configured by ``app.main`` and used by the web layer when the
 ``bot_enabled`` setting changes, so the bot can be switched on and off from the
-UI without restarting the application.
+UI without restarting the application. Scheduled jobs belong to the application;
+the manager only registers or removes the Telegram delivery channel.
 """
 
 import asyncio
 import logging
 from contextlib import suppress
-from functools import partial
 
 from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramAPIError
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.bot.bot import build_bot, build_dispatcher
 from app.bot.handlers import set_session_factory
 from app.bot.keyboards import binding_notice_text, confirm_binding_keyboard
 from app.bot.sender import (
-    send_digest_to_subscribers,
-    send_due_reminders,
-    send_evening_reminder_to_subscribers,
+    register_telegram_channel,
+    unregister_telegram_channel,
 )
 from app.config import settings
-from app.scheduler import Sender, drop_slots, plan_jobs
 from app.services import settings as settings_service
 
 logger = logging.getLogger(__name__)
 
-_BOT_SLOTS = ("morning", "evening")
-REMINDERS_JOB_ID = "remember-reminders"
-
 
 class BotManager:
-    """Singleton controlling the Telegram bot lifecycle and its digest slots."""
+    """Singleton controlling the Telegram bot lifecycle and delivery channel."""
 
     _GET_ME_TIMEOUT = 15.0
 
@@ -45,26 +38,19 @@ class BotManager:
         self._dispatcher: Dispatcher | None = None
         self._polling_task: asyncio.Task | None = None
         self._factory: async_sessionmaker[AsyncSession] | None = None
-        self._scheduler: AsyncIOScheduler | None = None
-        self._senders: dict[str, Sender] | None = None
         self._connected: bool = False
         self._error: str | None = None
         self._bot_info: dict[str, str] | None = None
 
-    def configure(
-        self,
-        factory: async_sessionmaker[AsyncSession],
-        scheduler: AsyncIOScheduler,
-        senders: dict[str, Sender],
-    ) -> None:
-        """Store the shared session factory, scheduler and sender registry.
+    def configure(self, factory: async_sessionmaker[AsyncSession]) -> None:
+        """Store the shared session factory.
 
         Must be called once from the entrypoint before start()/stop()/apply().
-        Does not start the bot; the caller decides when it should run.
+        Does not start the bot; the caller decides when it should run. Scheduled
+        jobs are owned by the application, not the bot, so start/stop only
+        register or remove the Telegram delivery channel.
         """
         self._factory = factory
-        self._scheduler = scheduler
-        self._senders = senders
 
     @property
     def polling_task(self) -> asyncio.Task | None:
@@ -98,24 +84,12 @@ class BotManager:
         self._error = message
         self._bot_info = None
 
-    async def _drop_slots(self) -> None:
-        """Remove the bot digest slots; a scheduler error must not escape."""
-        if self._scheduler is None:
-            return
+    def _unregister_channel(self) -> None:
+        """Remove Telegram channel callables; never raise."""
         try:
-            await drop_slots(self._scheduler, list(_BOT_SLOTS))
+            unregister_telegram_channel()
         except Exception:
-            logger.exception("failed to drop bot digest slots")
-
-    def _drop_reminders_job(self) -> None:
-        """Remove the recurring reminder delivery job; never raise."""
-        if self._scheduler is None:
-            return
-        try:
-            if self._scheduler.get_job(REMINDERS_JOB_ID) is not None:
-                self._scheduler.remove_job(REMINDERS_JOB_ID)
-        except Exception:
-            logger.exception("failed to drop the reminders job")
+            logger.exception("failed to unregister the Telegram channel")
 
     async def _run_polling(self, bot: Bot, dispatcher: Dispatcher) -> None:
         """Run the polling loop under supervision; failures become status errors.
@@ -135,11 +109,7 @@ class BotManager:
             self._polling_task = None
             self._bot = None
             self._dispatcher = None
-            if self._senders is not None:
-                for key in _BOT_SLOTS:
-                    self._senders.pop(key, None)
-            await self._drop_slots()
-            self._drop_reminders_job()
+            self._unregister_channel()
             with suppress(Exception):
                 await bot.session.close()
 
@@ -156,7 +126,7 @@ class BotManager:
         if not settings.bot_token:
             logger.warning("BOT_TOKEN is empty; Telegram bot will not start")
             return False
-        if self._factory is None or self._scheduler is None or self._senders is None:
+        if self._factory is None:
             logger.error("BotManager is not configured; call configure() first")
             return False
         set_session_factory(self._factory)
@@ -176,24 +146,12 @@ class BotManager:
             logger.exception("failed to build the bot")
             return False
         try:
-            self._senders["morning"] = partial(send_digest_to_subscribers, bot)
-            self._senders["evening"] = partial(send_evening_reminder_to_subscribers, bot)
-            await plan_jobs(self._scheduler, self._senders, self._factory)
-            self._scheduler.add_job(
-                send_due_reminders,
-                trigger=CronTrigger(minute="*"),
-                id=REMINDERS_JOB_ID,
-                replace_existing=True,
-                max_instances=1,
-                kwargs={"bot": bot, "factory": self._factory},
-            )
+            register_telegram_channel(bot)
         except Exception:
-            self._senders.pop("morning", None)
-            self._senders.pop("evening", None)
-            self._drop_reminders_job()
+            self._unregister_channel()
             with suppress(Exception):
                 await bot.session.close()
-            logger.exception("failed to plan bot digest slots")
+            logger.exception("failed to register the Telegram channel")
             return False
         self._bot = bot
         self._dispatcher = dispatcher
@@ -209,10 +167,7 @@ class BotManager:
             self._bot_info = None
             self._bot = None
             self._dispatcher = None
-            self._senders.pop("morning", None)
-            self._senders.pop("evening", None)
-            await self._drop_slots()
-            self._drop_reminders_job()
+            self._unregister_channel()
             with suppress(Exception):
                 await bot.session.close()
             logger.exception("bot get_me() failed; the bot will not start")
@@ -230,7 +185,7 @@ class BotManager:
         return True
 
     async def stop(self) -> bool:
-        """Stop polling, drop digest slots and release bot resources.
+        """Stop polling, remove the Telegram channel and release bot resources.
 
         Idempotent and safe to call when the bot is already stopped. Polling is
         stopped via ``Dispatcher.stop_polling``: aiogram then cancels its own
@@ -253,11 +208,7 @@ class BotManager:
         if dispatcher is not None:
             with suppress(Exception):
                 await dispatcher.stop_polling()
-        if self._senders is not None:
-            for key in _BOT_SLOTS:
-                self._senders.pop(key, None)
-        await self._drop_slots()
-        self._drop_reminders_job()
+        self._unregister_channel()
         bot = self._bot
         if bot is not None:
             with suppress(Exception):

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     bot_token: str = ""
     admin_password: str = ""
     secret_key: str = ""
+    fcm_project_id: str = ""
+    fcm_credentials_file: str = ""
     database_path: str = "data/remember.db"
     asset_version: str = "2026-12-09.2"
     tz: str = "Europe/Moscow"

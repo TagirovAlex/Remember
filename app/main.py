@@ -7,6 +7,7 @@ import asyncio
 import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uvicorn import Config, Server
 
@@ -25,8 +26,11 @@ from app.scheduler import (
 )
 from app.services import settings as settings_svc
 from app.services.backup import create_backup, prune_backups
+from app.services.reminder_delivery import deliver_digest, deliver_due, deliver_evening
 
 logger = logging.getLogger(__name__)
+
+REMINDERS_JOB_ID = "remember-reminders"
 
 
 async def run_backup(
@@ -64,20 +68,34 @@ async def main() -> None:
     app = create_app()
 
     factory = create_session_factory()
-    senders: dict[str, Sender] = {"backup": run_backup}
+    # Scheduled events are owned by the application, not the bot: they keep
+    # running (push included) whether Telegram polling is enabled or not.
+    senders: dict[str, Sender] = {
+        "morning": deliver_digest,
+        "evening": deliver_evening,
+        "backup": run_backup,
+    }
 
     scheduler = build_scheduler()
     scheduler.start()
-    bot_manager.configure(factory, scheduler, senders)
+    bot_manager.configure(factory)
+
+    await plan_jobs(scheduler, senders, factory)
+    scheduler.add_job(
+        deliver_due,
+        trigger=CronTrigger(minute="*"),
+        id=REMINDERS_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
+        kwargs={"factory": factory},
+    )
+    start_watchdog(scheduler, senders, factory)
 
     if settings.bot_token:
         async with factory() as session:
             bot_enabled = await settings_svc.bot_enabled(session)
         if bot_enabled:
             await bot_manager.start()
-
-    await plan_jobs(scheduler, senders, factory)
-    start_watchdog(scheduler, senders, factory)
 
     host = settings.host
     port = settings.port

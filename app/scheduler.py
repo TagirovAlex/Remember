@@ -207,8 +207,8 @@ async def drop_slots(
 ) -> None:
     """Remove scheduled jobs for the given slot keys if they exist.
 
-    Jobs of other slots are left untouched. Used when the bot is stopped so
-    morning/evening digests no longer fire.
+    Jobs of other slots are left untouched. Used when a slot's sender is
+    removed or a schedule is disabled.
     """
     for key in keys:
         job_id_value = job_id(key)

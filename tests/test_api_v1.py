@@ -835,3 +835,211 @@ async def test_refresh_is_rate_limited(client):
         "/api/v1/auth/refresh", json={"device_token": "broken"}
     )
     assert blocked.status_code == 429
+
+
+async def _device_login(
+    client: httpx.AsyncClient,
+    username: str = "admin",
+    password: str = PASSWORD,
+) -> tuple[str, int]:
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": username, "password": password, "device_name": "Pixel"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    return data["access_token"], data["device_id"]
+
+
+async def test_push_token_registration_and_listing(client, session_factory):
+    token, device_id = await _device_login(client)
+    headers = _auth(token)
+
+    response = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-1"},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["push_enabled"] is True
+    assert response.json()["has_push_token"] is True
+
+    async with session_factory() as session:
+        device = await session.get(Device, device_id)
+        assert device.fcm_token == "fcm-token-1"
+        assert device.push_enabled is True
+        assert device.push_updated_at is not None
+
+    listing = await client.get("/api/v1/devices", headers=headers)
+    item = next(
+        entry for entry in listing.json()["items"] if entry["id"] == device_id
+    )
+    assert item["push_enabled"] is True
+    assert item["has_push_token"] is True
+
+
+async def test_push_token_validation(client):
+    token, device_id = await _device_login(client)
+    headers = _auth(token)
+    empty = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": ""},
+        headers=headers,
+    )
+    assert empty.status_code == 422
+    too_long = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "x" * 4097},
+        headers=headers,
+    )
+    assert too_long.status_code == 422
+
+
+async def test_push_toggle_and_clear(client, session_factory):
+    token, device_id = await _device_login(client)
+    headers = _auth(token)
+    await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-2"},
+        headers=headers,
+    )
+
+    disabled = await client.patch(
+        f"/api/v1/devices/{device_id}/push",
+        json={"enabled": False},
+        headers=headers,
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["push_enabled"] is False
+    async with session_factory() as session:
+        assert (await session.get(Device, device_id)).push_enabled is False
+
+    cleared = await client.delete(
+        f"/api/v1/devices/{device_id}/push", headers=headers
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["has_push_token"] is False
+    async with session_factory() as session:
+        assert (await session.get(Device, device_id)).fcm_token is None
+
+
+async def test_push_registration_keeps_user_disabled_state(
+    client, session_factory
+):
+    token, device_id = await _device_login(client)
+    headers = _auth(token)
+    first = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-a"},
+        headers=headers,
+    )
+    assert first.json()["push_enabled"] is True
+    await client.patch(
+        f"/api/v1/devices/{device_id}/push",
+        json={"enabled": False},
+        headers=headers,
+    )
+
+    same = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-a"},
+        headers=headers,
+    )
+    assert same.status_code == 200
+    assert same.json()["push_enabled"] is False
+
+    rotated = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-b"},
+        headers=headers,
+    )
+    assert rotated.status_code == 200
+    assert rotated.json()["push_enabled"] is False
+
+    async with session_factory() as session:
+        device = await session.get(Device, device_id)
+        assert device.fcm_token == "fcm-token-b"
+        assert device.push_enabled is False
+
+
+async def test_revoking_device_clears_push_token(client, session_factory):
+    token, device_id = await _device_login(client)
+    headers = _auth(token)
+    await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-3"},
+        headers=headers,
+    )
+
+    revoked = await client.delete(f"/api/v1/devices/{device_id}", headers=headers)
+    assert revoked.status_code == 200
+    async with session_factory() as session:
+        device = await session.get(Device, device_id)
+        assert device.revoked_at is not None
+        assert device.fcm_token is None
+
+    rejected = await client.post(
+        f"/api/v1/devices/{device_id}/push",
+        json={"fcm_token": "fcm-token-4"},
+        headers=headers,
+    )
+    assert rejected.status_code == 404
+
+
+async def test_push_endpoints_are_scoped_to_the_owner(client, session_factory):
+    await _add_user(session_factory, "alice", "alice-pass")
+    alice_token, alice_device_id = await _device_login(
+        client, "alice", "alice-pass"
+    )
+    admin_token, _ = await _device_login(client)
+    admin_headers = _auth(admin_token)
+    alice_headers = _auth(alice_token)
+
+    for method, body in (
+        ("post", {"fcm_token": "foreign"}),
+        ("patch", {"enabled": False}),
+        ("delete", None),
+    ):
+        response = await getattr(client, method)(
+            f"/api/v1/devices/{alice_device_id}/push",
+            headers=admin_headers,
+            **({"json": body} if body is not None else {}),
+        )
+        assert response.status_code == 404
+
+    assert (
+        await client.post(
+            f"/api/v1/devices/{alice_device_id}/push",
+            json={"fcm_token": "ok"},
+            headers=alice_headers,
+        )
+    ).status_code == 200
+
+
+async def test_push_token_is_moved_between_devices(client, session_factory):
+    admin_token, admin_device_id = await _device_login(client)
+    await _add_user(session_factory, "alice", "alice-pass")
+    alice_token, alice_device_id = await _device_login(
+        client, "alice", "alice-pass"
+    )
+
+    assert (
+        await client.post(
+            f"/api/v1/devices/{admin_device_id}/push",
+            json={"fcm_token": "shared-token"},
+            headers=_auth(admin_token),
+        )
+    ).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/devices/{alice_device_id}/push",
+            json={"fcm_token": "shared-token"},
+            headers=_auth(alice_token),
+        )
+    ).status_code == 200
+
+    async with session_factory() as session:
+        admin_device = await session.get(Device, admin_device_id)
+        alice_device = await session.get(Device, alice_device_id)
+        assert admin_device.fcm_token is None
+        assert alice_device.fcm_token == "shared-token"
