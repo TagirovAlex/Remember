@@ -2,6 +2,7 @@ package ru.homebug.remember.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,8 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +46,7 @@ import ru.homebug.remember.ui.components.RememberCard
 import ru.homebug.remember.ui.components.ScreenHeader
 import ru.homebug.remember.ui.theme.Brass
 import ru.homebug.remember.ui.theme.Danger
+import ru.homebug.remember.ui.theme.Graphite
 import ru.homebug.remember.ui.theme.Muted
 
 @Composable
@@ -51,11 +55,13 @@ fun RemindersScreen(
     onRefresh: () -> Unit,
     onToggle: (Int) -> Unit,
     onEdit: (Int) -> Unit,
+    onAdd: () -> Unit,
     onDelete: (Int) -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<Reminder?>(null) }
 
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Напоминания",
             subtitle = "Всего: ${data.reminders.size}",
@@ -67,7 +73,7 @@ fun RemindersScreen(
             data.reminders.isEmpty() && data.loading -> LoadingState(Modifier.fillMaxSize())
             data.reminders.isEmpty() -> EmptyState(
                 title = "Напоминаний нет",
-                hint = "Напоминания создаются в вебе или в Telegram",
+                hint = "Нажмите «Напоминание», чтобы создать",
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -148,6 +154,18 @@ fun RemindersScreen(
                 }
             }
         }
+        }
+
+        ExtendedFloatingActionButton(
+            onClick = onAdd,
+            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            text = { Text("Напоминание") },
+            containerColor = Brass,
+            contentColor = Graphite,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp),
+        )
     }
 
     pendingDelete?.let { reminder ->

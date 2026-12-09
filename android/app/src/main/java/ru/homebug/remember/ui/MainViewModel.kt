@@ -389,6 +389,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         messageChannel.send("Напоминание обновлено")
     }
 
+    fun createReminder(payload: ReminderPatch, onSuccess: () -> Unit) = runAction {
+        repository.createReminder(payload)
+        messageChannel.send("Напоминание создано")
+        onSuccess()
+    }
+
     fun updateReminder(id: Int, payload: ReminderPatch, onSuccess: () -> Unit) = runAction {
         repository.updateReminder(id, payload)
         messageChannel.send("Напоминание обновлено")

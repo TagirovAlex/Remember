@@ -127,15 +127,21 @@ fun MainScaffold(
         )
 
         Route.ReminderForm -> {
-            val reminder = data.reminders.firstOrNull { it.id == editingReminderId }
-            if (reminder == null) {
+            val reminder = editingReminderId?.let { id ->
+                data.reminders.firstOrNull { it.id == id }
+            }
+            if (editingReminderId != null && reminder == null) {
                 LaunchedEffect(Unit) { route = null }
             } else {
                 ReminderFormScreen(
                     reminder = reminder,
                     onBack = { route = null },
                     onSave = { payload ->
-                        vm.updateReminder(reminder.id, payload) { route = null }
+                        if (reminder == null) {
+                            vm.createReminder(payload) { route = null }
+                        } else {
+                            vm.updateReminder(reminder.id, payload) { route = null }
+                        }
                     },
                 )
             }
@@ -214,6 +220,10 @@ fun MainScaffold(
                         onToggle = vm::toggleReminder,
                         onEdit = { id ->
                             editingReminderId = id
+                            route = Route.ReminderForm
+                        },
+                        onAdd = {
+                            editingReminderId = null
                             route = Route.ReminderForm
                         },
                         onDelete = vm::deleteReminder,

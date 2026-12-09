@@ -66,43 +66,52 @@ private val RECURRENCE_OPTIONS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReminderFormScreen(
-    reminder: Reminder,
+    reminder: Reminder?,
     onBack: () -> Unit,
     onSave: (ReminderPatch) -> Unit,
 ) {
+    val formKey = reminder?.id ?: 0
+    val isCreate = reminder == null
     val zone = remember { ZoneId.systemDefault() }
-    val localStart = remember(reminder.id, reminder.startAt, reminder.nextAt) {
+    val localStart = remember(formKey, reminder?.startAt, reminder?.nextAt) {
         runCatching {
-            Instant.parse(reminder.startAt ?: reminder.nextAt ?: "")
+            Instant.parse(reminder?.startAt ?: reminder?.nextAt ?: "")
                 .atZone(zone)
         }.getOrNull()
     }
 
-    var title by rememberSaveable(reminder.id) { mutableStateOf(reminder.title) }
-    var notes by rememberSaveable(reminder.id) { mutableStateOf(reminder.notes.orEmpty()) }
-    var startDate by rememberSaveable(reminder.id) {
+    var title by rememberSaveable(formKey) { mutableStateOf(reminder?.title.orEmpty()) }
+    var notes by rememberSaveable(formKey) { mutableStateOf(reminder?.notes.orEmpty()) }
+    var startDate by rememberSaveable(formKey) {
         mutableStateOf(localStart?.toLocalDate()?.toString() ?: LocalDate.now().toString())
     }
-    var startTime by rememberSaveable(reminder.id) {
+    var startTime by rememberSaveable(formKey) {
         mutableStateOf(localStart?.toLocalTime()?.format(TIME_FORMAT) ?: "09:00")
     }
-    var recurrence by rememberSaveable(reminder.id) { mutableStateOf(reminder.recurrence) }
-    var weekdayMask by rememberSaveable(reminder.id) {
-        mutableStateOf(reminder.weekdays.fold(0) { mask, day -> mask or (1 shl day) })
+    var recurrence by rememberSaveable(formKey) {
+        mutableStateOf(reminder?.recurrence ?: "once")
     }
-    var monthDay by rememberSaveable(reminder.id) {
-        mutableStateOf(reminder.monthDay?.toString().orEmpty())
+    var weekdayMask by rememberSaveable(formKey) {
+        mutableStateOf(
+            reminder?.weekdays?.fold(0) { mask, day -> mask or (1 shl day) } ?: 0,
+        )
     }
-    var intervalDays by rememberSaveable(reminder.id) {
-        mutableStateOf(reminder.intervalDays?.toString().orEmpty())
+    var monthDay by rememberSaveable(formKey) {
+        mutableStateOf(reminder?.monthDay?.toString().orEmpty())
     }
-    var endsOn by rememberSaveable(reminder.id) { mutableStateOf(reminder.endsOn.orEmpty()) }
-    var isActive by rememberSaveable(reminder.id) { mutableStateOf(reminder.isActive) }
+    var intervalDays by rememberSaveable(formKey) {
+        mutableStateOf(reminder?.intervalDays?.toString().orEmpty())
+    }
+    var endsOn by rememberSaveable(formKey) { mutableStateOf(reminder?.endsOn.orEmpty()) }
+    var isActive by rememberSaveable(formKey) { mutableStateOf(reminder?.isActive ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val selectedWeekdays = (0..6).filter { weekdayMask and (1 shl it) != 0 }
 
-    FormScaffold(title = "Изменить напоминание", onBack = onBack) { padding ->
+    FormScaffold(
+        title = if (isCreate) "Новое напоминание" else "Изменить напоминание",
+        onBack = onBack,
+    ) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -320,7 +329,7 @@ fun ReminderFormScreen(
                     .height(52.dp),
             ) {
                 Text(
-                    text = "Сохранить",
+                    text = if (isCreate) "Создать" else "Сохранить",
                     style = MaterialTheme.typography.labelLarge,
                     color = Graphite,
                 )
