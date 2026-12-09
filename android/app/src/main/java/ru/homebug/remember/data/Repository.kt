@@ -134,6 +134,9 @@ class Repository(
     suspend fun createExpense(payload: ExpenseCreate): Expense =
         authed { api.createExpense(it, payload) }
 
+    suspend fun deleteExpense(id: Int): DeleteResult =
+        authed { api.deleteExpense(it, id) }
+
     suspend fun payments(): List<Payment> = authed { api.payments(it) }
 
     suspend fun devices(): List<Device> =

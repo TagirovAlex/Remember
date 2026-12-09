@@ -565,6 +565,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess()
     }
 
+    fun deleteExpense(id: Int) = runAction {
+        repository.deleteExpense(id)
+        messageChannel.send("Расход удалён")
+    }
+
     fun revokeDevice(id: Int) = runAction {
         repository.revokeDevice(id)
         messageChannel.send("Устройство отозвано")

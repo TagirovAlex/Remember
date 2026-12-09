@@ -112,6 +112,7 @@ fun MainScaffold(
             onBack = { route = null },
             onRefresh = vm::refreshExpenses,
             onAdd = { route = Route.ExpenseForm },
+            onDelete = vm::deleteExpense,
         )
 
         Route.Devices -> DevicesScreen(

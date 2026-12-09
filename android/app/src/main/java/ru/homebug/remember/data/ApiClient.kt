@@ -153,6 +153,9 @@ class ApiClient(private val baseUrl: String) {
     suspend fun createExpense(token: String, payload: ExpenseCreate): Expense =
         call("POST", "expenses", token, json.encodeToString(payload), Expense.serializer())
 
+    suspend fun deleteExpense(token: String, id: Int): DeleteResult =
+        call("DELETE", "expenses/$id", token, null, DeleteResult.serializer())
+
     suspend fun payments(token: String): List<Payment> =
         items("payments", token, Payment.serializer())
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +29,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -35,11 +40,13 @@ import ru.homebug.remember.data.Expense
 import ru.homebug.remember.data.formatDate
 import ru.homebug.remember.data.formatMoney
 import ru.homebug.remember.ui.AppData
+import ru.homebug.remember.ui.components.ConfirmDialog
 import ru.homebug.remember.ui.components.EmptyState
 import ru.homebug.remember.ui.components.EntityImage
 import ru.homebug.remember.ui.components.LoadingState
 import ru.homebug.remember.ui.components.RememberCard
 import ru.homebug.remember.ui.theme.Brass
+import ru.homebug.remember.ui.theme.Danger
 import ru.homebug.remember.ui.theme.Graphite
 import ru.homebug.remember.ui.theme.Muted
 import ru.homebug.remember.ui.theme.Parchment
@@ -52,7 +59,9 @@ fun ExpensesScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onAdd: () -> Unit,
+    onDelete: (Int) -> Unit,
 ) {
+    var pendingDelete by remember { mutableStateOf<Expense?>(null) }
     Scaffold(
         containerColor = Graphite,
         topBar = {
@@ -118,17 +127,33 @@ fun ExpensesScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(data.expenses, key = { it.id }) { expense ->
-                            ExpenseCard(expense)
+                            ExpenseCard(
+                                expense = expense,
+                                onDelete = { pendingDelete = expense },
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    pendingDelete?.let { expense ->
+        ConfirmDialog(
+            title = "Удалить расход?",
+            text = "«${expense.title}» будет удалён без возможности восстановления.",
+            confirmLabel = "Удалить",
+            onConfirm = {
+                onDelete(expense.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
 }
 
 @Composable
-private fun ExpenseCard(expense: Expense) {
+private fun ExpenseCard(expense: Expense, onDelete: () -> Unit) {
     RememberCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             if (!expense.imageUrl.isNullOrBlank()) {
@@ -155,6 +180,13 @@ private fun ExpenseCard(expense: Expense) {
                 style = MaterialTheme.typography.titleMedium,
                 color = Brass,
             )
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = "Удалить",
+                    tint = Danger,
+                )
+            }
         }
     }
 }
