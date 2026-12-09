@@ -270,6 +270,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val manifest = runCatching { updateChecker.check() }.getOrNull() ?: return@launch
             if (_auth.value.mode != AuthMode.Authenticated) return@launch
             _update.value = UpdateUiState(manifest = manifest)
+            runCatching { updateChecker.markShown() }
         }
     }
 

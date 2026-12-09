@@ -25,21 +25,25 @@ class UpdateChecker(
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun check(force: Boolean = false): UpdateManifest? = withContext(Dispatchers.IO) {
-        val lastCheck = store.lastCheckMillis()
-        val now = System.currentTimeMillis()
-
-        // Throttle the network call itself; a failed fetch must not extend the
-        // window, so mark the timestamp only after a successful response.
-        val throttled = !force &&
-            lastCheck > 0 &&
-            now - lastCheck < CHECK_INTERVAL_MS
-        if (throttled) return@withContext null
-
+        // Always read the manifest: only the dialog for non-mandatory updates is
+        // throttled. Mandatory releases must be noticed on every app start.
         val manifest = fetch() ?: return@withContext null
-        store.markChecked(now)
-
         if (manifest.versionCode <= currentVersionCode()) return@withContext null
+
+        if (!force && !manifest.mandatory) {
+            val now = System.currentTimeMillis()
+            val lastShown = store.lastShownMillis()
+            if (lastShown > 0 && now - lastShown < CHECK_INTERVAL_MS) {
+                return@withContext null
+            }
+        }
+
         manifest
+    }
+
+    /** Remember that a non-mandatory update dialog was shown to the user. */
+    suspend fun markShown() = withContext(Dispatchers.IO) {
+        store.markShown()
     }
 
     private fun fetch(): UpdateManifest? = runCatching {

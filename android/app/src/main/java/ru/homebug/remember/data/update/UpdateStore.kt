@@ -9,16 +9,16 @@ import kotlinx.coroutines.flow.map
 
 private val Context.updateDataStore by preferencesDataStore(name = "update_check")
 
-/** Persists when the update manifest was last checked. */
+/** Persists when a non-mandatory update dialog was last shown. */
 class UpdateStore(context: Context) {
 
     private val dataStore = context.applicationContext.updateDataStore
-    private val lastCheckKey = longPreferencesKey("last_check_ms")
+    private val lastShownKey = longPreferencesKey("last_shown_ms")
 
-    suspend fun lastCheckMillis(): Long =
-        dataStore.data.map { it[lastCheckKey] ?: 0L }.first()
+    suspend fun lastShownMillis(): Long =
+        dataStore.data.map { it[lastShownKey] ?: 0L }.first()
 
-    suspend fun markChecked(now: Long = System.currentTimeMillis()) {
-        dataStore.edit { it[lastCheckKey] = now }
+    suspend fun markShown(now: Long = System.currentTimeMillis()) {
+        dataStore.edit { it[lastShownKey] = now }
     }
 }
