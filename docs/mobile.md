@@ -133,7 +133,8 @@ Android-клиент работают с одними и теми же данн�
 
 ## Android-клиент
 
-- Kotlin + Jetpack Compose + Material 3.
+- Kotlin + Jetpack Compose + Material 3; минимальная версия Android 12
+  (API 31).
 - Сеть: Ktor Client или Retrofit + kotlinx.serialization, Bearer-токен в
   памяти/DataStore.
 - Вход: пароль; если у пользователя включена 2FA — экран 6-значного кода.

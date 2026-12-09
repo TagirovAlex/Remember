@@ -3,6 +3,7 @@
 Нативный клиент на Kotlin + Jetpack Compose (Material 3). Работает с JSON API
 `/api/v1` на `https://rem.homebug.ru`; базовый адрес задаётся в
 `app/build.gradle.kts` через `buildConfigField("String", "API_BASE_URL", ...)`.
+Минимальная версия — Android 12 (API 31).
 
 ## Сборка
 
