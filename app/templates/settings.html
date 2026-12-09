@@ -136,6 +136,25 @@
       {{ helpers.theme_picker(current_theme) }}
     </section>
 
+    <section class="panel" aria-labelledby="android-title">
+      <div class="panel-head">
+        <h2 class="panel-title" id="android-title">Мобильное приложение</h2>
+        <span class="panel-meta">
+          {% if android_release %}Android · {{ android_release.version_name }}{% else %}Android{% endif %}
+        </span>
+      </div>
+      {% if android_release %}
+        <p class="mb-12">
+          Актуальная версия <strong>{{ android_release.version_name }}</strong>
+          ({{ android_release.version_code }}). Скачайте APK и установите его на телефон —
+          дальше приложение само предложит обновления.
+        </p>
+        <a class="btn" href="/app/download">{{ helpers.icon('download', 16) }}Скачать APK</a>
+      {% else %}
+        <p class="empty-text">Релиз приложения ещё не опубликован.</p>
+      {% endif %}
+    </section>
+
     <section class="panel" aria-labelledby="telegram-title">
       <div class="panel-head">
         <h2 class="panel-title" id="telegram-title">Telegram</h2>

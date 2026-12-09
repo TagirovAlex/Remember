@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     fcm_project_id: str = ""
     fcm_credentials_file: str = ""
     database_path: str = "data/remember.db"
+    release_manifest: str = "downloads/latest.json"
     asset_version: str = "2026-12-09.2"
     tz: str = "Europe/Moscow"
     host: str = "0.0.0.0"

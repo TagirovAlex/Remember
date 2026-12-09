@@ -55,6 +55,7 @@ from app.schemas import (
 )
 from app.security import hash_password, verify_password
 from app.services import settings as settings_svc
+from app.services import release as release_svc
 from app.services.backup import create_backup, list_backups, resolve_backup
 from app.services.billing import (
     collect_digest,
@@ -1598,8 +1599,21 @@ async def settings_page(request: Request, session: SessionDep):
             "proxy": proxy,
             "telegram": telegram,
             "twofactor": {"enabled": twofactor.enabled(user.id)},
+            "android_release": release_svc.load_release(),
         },
     )
+
+
+@router.get("/app/download", dependencies=[Depends(get_current_user)])
+async def download_android_app():
+    """Redirect to the currently published Android APK."""
+    release = release_svc.load_release()
+    if release is None:
+        return RedirectResponse(
+            f"/settings?error={quote('Релиз приложения ещё не опубликован')}",
+            status_code=303,
+        )
+    return RedirectResponse(release["apk_url"], status_code=303)
 
 
 @router.get("/settings/2fa", dependencies=[Depends(get_current_user)])

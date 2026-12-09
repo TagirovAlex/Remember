@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import unquote
@@ -402,6 +403,32 @@ async def test_settings_page_authed(client):
     response = await client.get("/settings")
     assert response.status_code == 200
     assert "Настройки" in response.text
+
+
+async def test_settings_shows_android_release(client, tmp_path, monkeypatch):
+    manifest = tmp_path / "latest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "version_code": 4,
+                "version_name": "0.3.1",
+                "apk_url": "https://rem.homebug.ru/downloads/remember-0.3.1.apk",
+                "sha256": "abc",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(settings, "release_manifest", str(manifest))
+
+    await _login(client)
+    page = await client.get("/settings")
+    assert "Мобильное приложение" in page.text
+    assert "0.3.1" in page.text
+    assert 'href="/app/download"' in page.text
+
+    download = await client.get("/app/download", follow_redirects=False)
+    assert download.status_code == 303
+    assert download.headers["location"].endswith("remember-0.3.1.apk")
 
 
 async def test_settings_update_and_validate(client, session_factory):
