@@ -1,0 +1,197 @@
+package ru.homebug.remember.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ru.homebug.remember.ui.screens.DashboardScreen
+import ru.homebug.remember.ui.screens.DevicesScreen
+import ru.homebug.remember.ui.screens.ExpenseFormScreen
+import ru.homebug.remember.ui.screens.ExpensesScreen
+import ru.homebug.remember.ui.screens.MoreScreen
+import ru.homebug.remember.ui.screens.PaymentsScreen
+import ru.homebug.remember.ui.screens.RemindersScreen
+import ru.homebug.remember.ui.screens.ServerFormScreen
+import ru.homebug.remember.ui.screens.ServersScreen
+import ru.homebug.remember.ui.screens.SubscriptionFormScreen
+import ru.homebug.remember.ui.screens.SubscriptionsScreen
+import ru.homebug.remember.ui.theme.Brass
+import ru.homebug.remember.ui.theme.Graphite
+import ru.homebug.remember.ui.theme.GraphiteElevated
+import ru.homebug.remember.ui.theme.Muted
+
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Overview("Обзор", Icons.Outlined.Dashboard),
+    Servers("Серверы", Icons.Outlined.Dns),
+    Subscriptions("Подписки", Icons.Outlined.Autorenew),
+    Reminders("Напоминания", Icons.Outlined.NotificationsNone),
+    More("Ещё", Icons.Outlined.MoreHoriz),
+}
+
+private object Route {
+    const val ServerForm = "server_form"
+    const val SubscriptionForm = "subscription_form"
+    const val ExpenseForm = "expense_form"
+    const val Expenses = "expenses"
+    const val Devices = "devices"
+    const val Payments = "payments"
+}
+
+@Composable
+fun MainScaffold(vm: MainViewModel) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    var tabName by rememberSaveable { mutableStateOf(Tab.Overview.name) }
+    var route by rememberSaveable { mutableStateOf<String?>(null) }
+    val tab = runCatching { Tab.valueOf(tabName) }.getOrDefault(Tab.Overview)
+
+    BackHandler(enabled = route != null) {
+        route = if (route == Route.ExpenseForm) Route.Expenses else null
+    }
+
+    when (route) {
+        Route.ServerForm -> ServerFormScreen(
+            onBack = { route = null },
+            onSave = { payload -> vm.createServer(payload) { route = null } },
+        )
+
+        Route.SubscriptionForm -> SubscriptionFormScreen(
+            onBack = { route = null },
+            onSave = { payload -> vm.createSubscription(payload) { route = null } },
+        )
+
+        Route.ExpenseForm -> ExpenseFormScreen(
+            onBack = { route = Route.Expenses },
+            onSave = { payload ->
+                vm.createExpense(payload) { route = Route.Expenses }
+            },
+        )
+
+        Route.Expenses -> ExpensesScreen(
+            data = data,
+            onBack = { route = null },
+            onRefresh = vm::refresh,
+            onAdd = { route = Route.ExpenseForm },
+        )
+
+        Route.Devices -> DevicesScreen(
+            data = data,
+            onBack = { route = null },
+            onRefresh = vm::refresh,
+            onRevoke = vm::revokeDevice,
+        )
+
+        Route.Payments -> PaymentsScreen(
+            data = data,
+            onBack = { route = null },
+            onRefresh = vm::refresh,
+        )
+
+        else -> Scaffold(
+            containerColor = Graphite,
+            bottomBar = {
+                NavigationBar(
+                    containerColor = GraphiteElevated,
+                    tonalElevation = 0.0.dp,
+                ) {
+                    Tab.entries.forEach { item ->
+                        NavigationBarItem(
+                            selected = tab == item,
+                            onClick = {
+                                tabName = item.name
+                                route = null
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Brass,
+                                selectedTextColor = Brass,
+                                indicatorColor = Brass.copy(alpha = 0.16f),
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted,
+                            ),
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                when (tab) {
+                    Tab.Overview -> DashboardScreen(
+                        data = data,
+                        onRefresh = vm::refresh,
+                        onPayServer = vm::payServer,
+                        onPaySubscription = vm::paySubscription,
+                    )
+
+                    Tab.Servers -> ServersScreen(
+                        data = data,
+                        onRefresh = vm::refresh,
+                        onPay = vm::payServer,
+                        onToggle = vm::setServerActive,
+                        onAdd = { route = Route.ServerForm },
+                    )
+
+                    Tab.Subscriptions -> SubscriptionsScreen(
+                        data = data,
+                        onRefresh = vm::refresh,
+                        onPay = vm::paySubscription,
+                        onAdd = { route = Route.SubscriptionForm },
+                    )
+
+                    Tab.Reminders -> RemindersScreen(
+                        data = data,
+                        onRefresh = vm::refresh,
+                        onToggle = vm::toggleReminder,
+                        onDelete = vm::deleteReminder,
+                    )
+
+                    Tab.More -> MoreScreen(
+                        data = data,
+                        onOpenExpenses = { route = Route.Expenses },
+                        onOpenDevices = { route = Route.Devices },
+                        onOpenPayments = { route = Route.Payments },
+                        onRefresh = vm::refresh,
+                        onLogout = vm::logout,
+                    )
+                }
+            }
+        }
+    }
+}

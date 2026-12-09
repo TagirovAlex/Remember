@@ -1,0 +1,356 @@
+package ru.homebug.remember.ui
+
+import android.app.Application
+import android.os.Build
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import ru.homebug.remember.data.AppGraph
+import ru.homebug.remember.data.Dashboard
+import ru.homebug.remember.data.Device
+import ru.homebug.remember.data.Expense
+import ru.homebug.remember.data.ExpenseCreate
+import ru.homebug.remember.data.Payment
+import ru.homebug.remember.data.Profile
+import ru.homebug.remember.data.Reminder
+import ru.homebug.remember.data.Repository
+import ru.homebug.remember.data.Server
+import ru.homebug.remember.data.ServerCreate
+import ru.homebug.remember.data.SessionExpiredException
+import ru.homebug.remember.data.Subscription
+import ru.homebug.remember.data.SubscriptionCreate
+import ru.homebug.remember.data.userMessage
+
+enum class AuthMode { Checking, Biometric, Credentials, TwoFactor, Authenticated }
+
+data class AuthState(
+    val mode: AuthMode = AuthMode.Checking,
+    val username: String = "",
+    val challenge: String? = null,
+    val pendingUsername: String = "",
+    val busy: Boolean = false,
+    val error: String? = null,
+)
+
+data class AppData(
+    val dashboard: Dashboard? = null,
+    val servers: List<Server> = emptyList(),
+    val subscriptions: List<Subscription> = emptyList(),
+    val reminders: List<Reminder> = emptyList(),
+    val expenses: List<Expense> = emptyList(),
+    val payments: List<Payment> = emptyList(),
+    val devices: List<Device> = emptyList(),
+    val profile: Profile? = null,
+    val loading: Boolean = false,
+)
+
+/** Holds authentication state and the shared data snapshot for all screens. */
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository: Repository = AppGraph.repository(application)
+
+    private val _auth = MutableStateFlow(AuthState())
+    val auth = _auth.asStateFlow()
+
+    private val _data = MutableStateFlow(AppData())
+    val data = _data.asStateFlow()
+
+    private val messageChannel = Channel<String>(Channel.BUFFERED)
+    val messages = messageChannel.receiveAsFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.session.load()
+            bootstrap()
+        }
+    }
+
+    private fun bootstrap() {
+        val username = repository.session.username.orEmpty()
+        _auth.value = AuthState(
+            mode = if (repository.session.hasDeviceToken()) {
+                AuthMode.Biometric
+            } else {
+                AuthMode.Credentials
+            },
+            username = username,
+        )
+    }
+
+    // --- Authentication ---------------------------------------------------
+
+    fun login(username: String, password: String) {
+        val name = username.trim()
+        if (name.isBlank() || password.isBlank()) {
+            _auth.update { it.copy(error = "Введите логин и пароль") }
+            return
+        }
+        if (_auth.value.busy) return
+
+        _auth.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val response = repository.login(name, password, deviceName())
+                when {
+                    response.status == "2fa_required" && response.challenge != null ->
+                        _auth.update {
+                            it.copy(
+                                mode = AuthMode.TwoFactor,
+                                challenge = response.challenge,
+                                pendingUsername = name,
+                                username = name,
+                                busy = false,
+                                error = null,
+                            )
+                        }
+
+                    response.accessToken != null -> {
+                        _auth.update { it.copy(username = name, busy = false, error = null) }
+                        enterAuthenticated()
+                    }
+
+                    else -> _auth.update {
+                        it.copy(busy = false, error = "Неожиданный ответ сервера")
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _auth.update { it.copy(busy = false, error = error.userMessage()) }
+            }
+        }
+    }
+
+    fun submitTwoFactor(code: String) {
+        val state = _auth.value
+        val challenge = state.challenge
+        if (challenge == null) {
+            backToCredentials()
+            return
+        }
+        if (code.length != 6) {
+            _auth.update { it.copy(error = "Введите 6-значный код") }
+            return
+        }
+        if (state.busy) return
+
+        _auth.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                val response = repository.loginTwoFactor(
+                    challenge = challenge,
+                    code = code,
+                    deviceName = deviceName(),
+                    username = state.pendingUsername.ifBlank { state.username },
+                )
+                if (response.accessToken == null) {
+                    _auth.update {
+                        it.copy(busy = false, error = "Неожиданный ответ сервера")
+                    }
+                    return@launch
+                }
+                _auth.update { it.copy(busy = false, error = null) }
+                enterAuthenticated()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _auth.update { it.copy(busy = false, error = error.userMessage()) }
+            }
+        }
+    }
+
+    fun backToCredentials() {
+        _auth.update {
+            it.copy(
+                mode = AuthMode.Credentials,
+                challenge = null,
+                pendingUsername = "",
+                busy = false,
+                error = null,
+            )
+        }
+    }
+
+    /** Called after the biometric prompt succeeds; opens the remembered session. */
+    fun biometricSucceeded() {
+        viewModelScope.launch {
+            _auth.update { it.copy(busy = true, error = null) }
+            try {
+                repository.refreshDeviceSession()
+                enterAuthenticated()
+            } catch (error: SessionExpiredException) {
+                repository.session.clearTokens()
+                _auth.value = AuthState(
+                    mode = AuthMode.Credentials,
+                    username = repository.session.username.orEmpty(),
+                    error = "Сессия истекла. Войдите снова",
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _auth.value = AuthState(
+                    mode = AuthMode.Credentials,
+                    username = repository.session.username.orEmpty(),
+                    error = error.userMessage(),
+                )
+            }
+        }
+    }
+
+    /** Called when biometrics are missing or the prompt was cancelled. */
+    fun biometricUnavailable(message: String? = null) {
+        _auth.update {
+            it.copy(mode = AuthMode.Credentials, busy = false, error = message)
+        }
+    }
+
+    fun logout() {
+        repository.session.clearAll()
+        _auth.value = AuthState(mode = AuthMode.Credentials)
+        _data.value = AppData()
+    }
+
+    private suspend fun enterAuthenticated() {
+        _auth.update {
+            it.copy(
+                mode = AuthMode.Authenticated,
+                busy = false,
+                error = null,
+                challenge = null,
+            )
+        }
+        _data.value = AppData()
+        loadAllInternal()
+    }
+
+    // --- Data -------------------------------------------------------------
+
+    fun refresh() {
+        viewModelScope.launch { loadAllInternal() }
+    }
+
+    private suspend fun loadAllInternal() {
+        _data.update { it.copy(loading = true) }
+        try {
+            coroutineScope {
+                val dashboard = async { repository.dashboard() }
+                val servers = async { repository.servers() }
+                val subscriptions = async { repository.subscriptions() }
+                val reminders = async { repository.reminders() }
+                val expenses = async { repository.expenses() }
+                val payments = async { repository.payments() }
+                val devices = async { repository.devices() }
+                val profile = async { repository.me() }
+
+                _data.value = AppData(
+                    dashboard = dashboard.await(),
+                    servers = servers.await(),
+                    subscriptions = subscriptions.await(),
+                    reminders = reminders.await(),
+                    expenses = expenses.await(),
+                    payments = payments.await(),
+                    devices = devices.await(),
+                    profile = profile.await(),
+                    loading = false,
+                )
+            }
+        } catch (error: SessionExpiredException) {
+            forceLogout()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _data.update { it.copy(loading = false) }
+            messageChannel.send(error.userMessage())
+        }
+    }
+
+    fun payServer(id: Int) = runAction {
+        val result = repository.payServer(id)
+        messageChannel.send(if (result.already) "Платёж уже отмечен сегодня" else "Платёж отмечен")
+    }
+
+    fun paySubscription(id: Int) = runAction {
+        val result = repository.paySubscription(id)
+        messageChannel.send(if (result.already) "Платёж уже отмечен сегодня" else "Платёж отмечен")
+    }
+
+    fun setServerActive(id: Int, active: Boolean) = runAction {
+        repository.setServerActive(id, active)
+    }
+
+    fun createServer(payload: ServerCreate, onSuccess: () -> Unit) = runAction {
+        repository.createServer(payload)
+        messageChannel.send("Сервер добавлен")
+        onSuccess()
+    }
+
+    fun createSubscription(payload: SubscriptionCreate, onSuccess: () -> Unit) = runAction {
+        repository.createSubscription(payload)
+        messageChannel.send("Подписка добавлена")
+        onSuccess()
+    }
+
+    fun toggleReminder(id: Int) = runAction {
+        repository.toggleReminder(id)
+        messageChannel.send("Напоминание обновлено")
+    }
+
+    fun deleteReminder(id: Int) = runAction {
+        repository.deleteReminder(id)
+        messageChannel.send("Напоминание удалено")
+    }
+
+    fun createExpense(payload: ExpenseCreate, onSuccess: () -> Unit) = runAction {
+        repository.createExpense(payload)
+        messageChannel.send("Расход добавлен")
+        onSuccess()
+    }
+
+    fun revokeDevice(id: Int) = runAction {
+        repository.revokeDevice(id)
+        messageChannel.send("Устройство отозвано")
+    }
+
+    private fun runAction(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+                loadAllInternal()
+            } catch (error: SessionExpiredException) {
+                forceLogout()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                messageChannel.send(error.userMessage())
+            }
+        }
+    }
+
+    private suspend fun forceLogout() {
+        repository.session.clearTokens()
+        _auth.value = AuthState(
+            mode = AuthMode.Credentials,
+            username = repository.session.username.orEmpty(),
+            error = "Сессия истекла. Войдите снова",
+        )
+        _data.value = AppData()
+    }
+
+    private fun deviceName(): String {
+        val manufacturer = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        return listOf(manufacturer, model)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { "Android" }
+            .take(100)
+    }
+}
