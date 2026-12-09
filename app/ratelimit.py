@@ -34,3 +34,10 @@ class RateLimiter:
 
 
 rate_limiter = RateLimiter()
+# Shared by the web login and the JSON API so attempts cannot be split
+# between the two frontends to double the budget.
+login_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)
+totp_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)
+# Device-token refresh has its own bucket: a long-lived app may refresh often
+# without consuming login attempts.
+refresh_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)

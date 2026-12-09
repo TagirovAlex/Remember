@@ -87,7 +87,7 @@
 {% macro entity_table(columns, rows, edit_url, next_url) %}
   {% if rows %}
   <div class="table-wrap">
-    <table class="data-table">
+    <table class="data-table data-table--stack">
       <thead>
         <tr>
           {% for col in columns %}<th>{{ col.label }}</th>{% endfor %}
@@ -99,7 +99,8 @@
         {% set row_url = edit_url ~ '/' ~ row.id ~ '/edit' %}
         <tr class="data-row" data-href="{{ row_url }}">
           {% for col in columns %}
-          <td class="cell-{{ col.key }} {{ 'num' if col.key == 'amount' else '' }}">
+          <td class="cell-{{ col.key }} {{ 'num' if col.key == 'amount' else '' }} {{ 'cell-image--empty' if col.key == 'image' and not row.image else '' }}"
+              data-label="{{ col.label }}">
             {% if col.key == 'image' %}
               {% if row.image %}<img class="table-thumb" src="{{ row.image }}" alt="">{% else %}—{% endif %}
             {% elif col.key == 'panel_url' %}
@@ -118,7 +119,7 @@
             {% endif %}
           </td>
           {% endfor %}
-          <td class="actions">
+          <td class="actions" data-label="Действия">
             <div class="row-actions">
               {% if row.get('pay') and row.get('target_type') %}
                 {{ pay_button(row.target_type, row.id, next_url, icon_only=true) }}

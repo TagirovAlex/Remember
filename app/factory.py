@@ -2,12 +2,14 @@ import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
-from app.routers import api, web
+from app.routers import api, api_v1, web
 from app.services.notify import fmt_money
 
 logger = logging.getLogger(__name__)
@@ -61,6 +63,14 @@ def create_app() -> FastAPI:
         )
         return response
 
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error_handler(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/"):
+            errors = exc.errors()
+            detail = errors[0].get("msg", "Ошибка валидации") if errors else "Ошибка валидации"
+            return JSONResponse({"detail": str(detail)}, status_code=422)
+        return await request_validation_exception_handler(request, exc)
+
     @app.exception_handler(StarletteHTTPException)
     async def _http_error_handler(request: Request, exc: StarletteHTTPException):
         code = exc.status_code
@@ -91,4 +101,5 @@ def create_app() -> FastAPI:
 
     app.include_router(web.router)
     app.include_router(api.router)
+    app.include_router(api_v1.router)
     return app

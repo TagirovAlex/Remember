@@ -16,6 +16,9 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.schema import CreateTable
 
 from app.config import settings
+
+# Importing app.models registers every ORM class (including Device) on
+# Base.metadata, so init_db/create_all creates their tables automatically.
 from app.models import Base, Server, Setting, Subscription
 
 logger = logging.getLogger(__name__)

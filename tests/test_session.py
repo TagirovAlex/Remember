@@ -99,7 +99,7 @@ async def test_login_sets_cookie_with_session_epoch(client, session_factory):
         secret = await get_session_secret(session)
         admin = await session.scalar(select(User).where(User.username == "admin"))
     payload = verify_session(token, secret, 24 * 3600)
-    assert payload == {"sub": str(admin.id), "epoch": 0}
+    assert payload == {"sub": str(admin.id), "epoch": 0, "typ": "web"}
 
 
 async def test_session_survives_configured_ttl(client, session_factory):

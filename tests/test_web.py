@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from urllib.parse import unquote
 
@@ -142,6 +143,82 @@ async def test_server_list_rows_link_to_edit_card(client, session_factory):
     assert f'data-href="/servers/{server_id}/edit"' in response.text
     assert f'class="row-link" href="/servers/{server_id}/edit"' in response.text
     assert 'class="table-link" href="https://panel.example.com"' in response.text
+
+
+async def test_mobile_navigation_markup(client):
+    await _login(client)
+    response = await client.get("/")
+    assert response.status_code == 200
+    nav = re.search(
+        r'<nav class="bottom-nav"[^>]*data-mobile-nav.*?</nav>',
+        response.text,
+        re.S,
+    )
+    assert nav is not None
+    block = nav.group(0)
+    for label in ("Обзор", "Серверы", "Подписки", "Напоминания", "Ещё"):
+        assert f"<span>{label}</span>" in block
+    assert block.count("data-nav-toggle") == 1
+    assert 'aria-current="page"' in block
+
+
+async def test_entity_table_has_mobile_labels(client, session_factory):
+    await _add_subscription(session_factory, "Netflix", date(2026, 9, 20))
+    await _login(client)
+    response = await client.get("/subscriptions")
+    assert response.status_code == 200
+    assert "data-table--stack" in response.text
+    assert 'data-label="Название"' in response.text
+    assert 'data-label="Сумма"' in response.text
+    assert 'data-label="Действия"' in response.text
+
+
+async def test_dashboard_tables_have_mobile_labels(client, session_factory):
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+        server = Server(
+            name="GPU-MOBILE",
+            kind="gpu",
+            provider="Hetzner",
+            amount_rub=1000,
+            period="monthly",
+            next_due=date(2026, 9, 16),
+            is_active=True,
+            owner_id=admin.id,
+        )
+        session.add(server)
+        await session.commit()
+        await session.refresh(server)
+        session.add(
+            Payment(
+                target_type="server",
+                target_id=server.id,
+                amount_rub=1000,
+                due_date=date(2026, 9, 16),
+                paid_date=date(2026, 9, 16),
+            )
+        )
+        session.add(
+            OneTimeExpense(
+                title="Мышь",
+                amount_rub=100,
+                paid_date=date(2026, 9, 10),
+                owner_id=admin.id,
+            )
+        )
+        await session.commit()
+
+    await _login(client)
+    response = await client.get("/")
+    assert response.status_code == 200
+    assert "data-table--stack" in response.text
+    assert 'data-label="Тип"' in response.text
+    assert 'data-label="За период"' in response.text
+    assert 'data-label="Категория"' in response.text
+
+    payments = await client.get("/payments")
+    assert payments.status_code == 200
+    assert 'data-label="Заметки"' in payments.text
 
 
 async def test_dashboard_with_entities(client, session_factory):

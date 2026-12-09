@@ -48,6 +48,34 @@ class User(Base):
     )
 
 
+class Device(Base):
+    """Remembered mobile device backed by an opaque, hashed token.
+
+    The plaintext device token is returned to the client once; only its
+    SHA-256 hex digest is stored. ``session_epoch`` mirrors the user epoch at
+    issue time so password/2FA changes invalidate remembered devices.
+    """
+
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    platform: Mapped[str] = mapped_column(String(20), default="android")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    session_epoch: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
 class Server(Base):
     """Rented server (GPU/VM/dedicated) with its billing schedule.
 

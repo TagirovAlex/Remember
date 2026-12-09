@@ -17,6 +17,13 @@ dist/
 *.egg
 *.egg-info/
 
+# Android / Gradle
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+
 # Tests / coverage
 .coverage
 .coverage.*

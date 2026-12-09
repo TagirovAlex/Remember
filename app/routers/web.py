@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -40,7 +40,7 @@ from app.models import (
     Subscription,
     User,
 )
-from app.ratelimit import RateLimiter, rate_limiter
+from app.ratelimit import login_limiter, rate_limiter, totp_limiter
 from app.schemas import (
     THEME_LABELS,
     THEMES,
@@ -72,12 +72,6 @@ templates = Jinja2Templates(directory=Path(__file__).resolve().parent.parent / "
 logger = logging.getLogger(__name__)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
-# Separate limiter for the login endpoint (brute-force protection); the
-# registration limiter is stricter because accounts can be created there.
-login_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)
-totp_limiter = RateLimiter(max_attempts=10, window_seconds=5 * 60)
-
 
 def _set_session_cookie(
     response: RedirectResponse, request: Request, token: str, max_age: int
@@ -278,35 +272,10 @@ def _parse_reminder(
         ends_on=_opt_date(form.get("ends_on")),
         is_active=form.get("is_active") == "on",
     )
-    zone = reminders.get_zone(tz_name)
-    local_start = datetime.combine(
-        data.start_date, time.fromisoformat(data.start_time), tzinfo=zone
+    start_at, next_at = reminders.build_schedule(
+        data, tz_name, now_utc, allow_past_once=allow_past_once
     )
-    local_next = reminders.initial_next(
-        local_start,
-        data.recurrence,
-        now=now_utc.astimezone(zone),
-        weekdays=data.weekdays,
-        month_day=data.month_day,
-        interval_days=data.interval_days,
-        ends_on=data.ends_on,
-        anchor_date=data.start_date,
-    )
-    if local_next is None:
-        if data.recurrence == "once" and allow_past_once:
-            return data, local_start.astimezone(UTC), None
-        if data.recurrence == "once":
-            raise ValueError("Разовое напоминание должно быть в будущем")
-        raise ValueError("Нет будущих срабатываний в указанном расписании")
-    return data, local_start.astimezone(UTC), local_next.astimezone(UTC)
-
-
-def _reminder_values(data: ReminderBase, start_at: datetime) -> dict:
-    """Map validated form data to model columns (``next_at`` handled by caller)."""
-    values = data.model_dump(exclude={"start_date", "start_time"})
-    values["weekdays"] = reminders.serialize_weekdays(data.weekdays)
-    values["start_at"] = start_at
-    return values
+    return data, start_at, next_at
 
 
 def _payment_row(payment: Payment, names: dict[str, str], user_names: dict[int, str]) -> dict:
@@ -1361,7 +1330,7 @@ async def create_reminder(request: Request, session: SessionDep):
     try:
         data, start_at, next_at = _parse_reminder(form, tz_name, now)
         reminder = Reminder(
-            **_reminder_values(data, start_at),
+            **reminders.reminder_values(data, start_at),
             next_at=next_at,
             owner_id=request.state.user.id,
         )
@@ -1397,40 +1366,24 @@ async def update_reminder(request: Request, reminder_id: int, session: SessionDe
         return RedirectResponse(
             f"/reminders/{reminder_id}/edit?error={quote(str(exc))}", status_code=303
         )
-    was_active = reminder.is_active
-    schedule_changed = (
-        reminders.ensure_utc(reminder.start_at) != start_at
-        or reminder.recurrence != data.recurrence
-        or reminders.parse_weekdays(reminder.weekdays) != data.weekdays
-        or reminder.month_day != data.month_day
-        or reminder.interval_days != data.interval_days
-        or reminder.ends_on != data.ends_on
-    )
-    if schedule_changed and next_at is None:
-        return RedirectResponse(
-            f"/reminders/{reminder_id}/edit?error="
-            f"{quote('Нет будущих срабатываний в указанном расписании')}",
-            status_code=303,
+    try:
+        outcome = reminders.apply_reminder_update(
+            reminder, data, start_at, next_at, now
         )
-    for key, value in _reminder_values(data, start_at).items():
-        setattr(reminder, key, value)
-    if schedule_changed:
-        reminder.next_at = next_at
-    elif data.is_active and not was_active:
-        if next_at is None:
-            reminder.is_active = False
-            await session.commit()
-            return RedirectResponse(
-                f"/reminders?msg={quote('Напоминание завершено')}", status_code=303
-            )
-        if reminder.next_at is None or reminders.ensure_utc(reminder.next_at) <= now:
-            reminder.next_at = next_at
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/reminders/{reminder_id}/edit?error={quote(str(exc))}", status_code=303
+        )
     try:
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
         return RedirectResponse(
             f"/reminders/{reminder_id}/edit?error={quote(str(exc))}", status_code=303
+        )
+    if outcome == "finished":
+        return RedirectResponse(
+            f"/reminders?msg={quote('Напоминание завершено')}", status_code=303
         )
     return RedirectResponse(
         f"/reminders?msg={quote('Напоминание обновлено')}", status_code=303
@@ -1466,31 +1419,17 @@ async def toggle_reminder(request: Request, reminder_id: int, session: SessionDe
     )
     if reminder is None:
         raise HTTPException(status_code=404)
-    reminder.is_active = not reminder.is_active
-    msg = "Напоминание включено" if reminder.is_active else "Напоминание остановлено"
-    if reminder.is_active:
-        now = datetime.now(UTC)
-        tz_name = await settings_svc.tz(session)
-        if reminder.next_at is None or reminders.ensure_utc(reminder.next_at) <= now:
-            zone = reminders.get_zone(tz_name)
-            local_start = reminders.to_local(reminder.start_at, tz_name)
-            next_at = reminders.initial_next(
-                local_start,
-                reminder.recurrence,
-                now=now.astimezone(zone),
-                weekdays=reminders.parse_weekdays(reminder.weekdays),
-                month_day=reminder.month_day,
-                interval_days=reminder.interval_days,
-                ends_on=reminder.ends_on,
-                anchor_date=local_start.date(),
-            )
-            if next_at is None:
-                reminder.is_active = False
-                msg = "Напоминание завершено"
-            else:
-                reminder.next_at = next_at.astimezone(UTC)
+    tz_name = await settings_svc.tz(session)
+    outcome = reminders.toggle_reminder(reminder, tz_name, datetime.now(UTC))
     await session.commit()
-    return RedirectResponse(f"/reminders?msg={quote(msg)}", status_code=303)
+    messages = {
+        "enabled": "Напоминание включено",
+        "paused": "Напоминание остановлено",
+        "finished": "Напоминание завершено",
+    }
+    return RedirectResponse(
+        f"/reminders?msg={quote(messages[outcome])}", status_code=303
+    )
 
 
 @router.get("/payments", dependencies=[Depends(get_current_user)])

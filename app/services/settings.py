@@ -68,6 +68,18 @@ SETTING_META: list[dict[str, str]] = [
         "type": "int",
     },
     {
+        "key": "api_access_ttl_minutes",
+        "default": "60",
+        "description": "Срок жизни access-токена API (минут, 15–1440)",
+        "type": "int",
+    },
+    {
+        "key": "api_device_ttl_days",
+        "default": "90",
+        "description": "Срок жизни токена устройства (дней, 7–365)",
+        "type": "int",
+    },
+    {
         "key": "bot_enabled",
         "default": "false",
         "description": "Telegram-бот включён",
@@ -114,6 +126,8 @@ SETTING_META: list[dict[str, str]] = [
 _INT_RANGES: dict[str, tuple[int, int]] = {
     "remind_soon_days": (1, 30),
     "session_ttl_days": (1, 30),
+    "api_access_ttl_minutes": (15, 1440),
+    "api_device_ttl_days": (7, 365),
     "backup_keep": (1, 100),
     "proxy_port": (1, 65535),
 }
@@ -235,6 +249,18 @@ async def session_ttl_days(session: AsyncSession) -> int:
     """Web session lifetime in days (default 1)."""
     value = await get_setting(session, "session_ttl_days")
     return int(value or _default("session_ttl_days"))
+
+
+async def api_access_ttl_minutes(session: AsyncSession) -> int:
+    """API access token lifetime in minutes (default 60)."""
+    value = await get_setting(session, "api_access_ttl_minutes")
+    return int(value or _default("api_access_ttl_minutes"))
+
+
+async def api_device_ttl_days(session: AsyncSession) -> int:
+    """Remembered device token lifetime in days (default 90)."""
+    value = await get_setting(session, "api_device_ttl_days")
+    return int(value or _default("api_device_ttl_days"))
 
 
 async def bot_enabled(session: AsyncSession) -> bool:

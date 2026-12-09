@@ -139,19 +139,19 @@
   </div>
   {% if recent_payments %}
   <div class="table-wrap">
-    <table class="data-table data-table--compact">
+    <table class="data-table data-table--compact data-table--stack">
       <thead>
         <tr><th>Тип</th><th>Название</th><th class="num">Сумма</th><th>За период</th><th>Оплачено</th><th>Кто</th></tr>
       </thead>
       <tbody>
         {% for row in recent_payments %}
         <tr>
-          <td>{{ row.type }}</td>
-          <td>{{ row.name }}</td>
-          <td class="num">{{ row.amount }}</td>
-          <td>{{ row.due_date }}</td>
-          <td>{{ row.paid_date }}</td>
-          <td>{{ row.who }}</td>
+          <td data-label="Тип">{{ row.type }}</td>
+          <td data-label="Название">{{ row.name }}</td>
+          <td class="num" data-label="Сумма">{{ row.amount }}</td>
+          <td data-label="За период">{{ row.due_date }}</td>
+          <td data-label="Оплачено">{{ row.paid_date }}</td>
+          <td data-label="Кто">{{ row.who }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -189,17 +189,17 @@
     </div>
     {% if recent_expenses %}
     <div class="table-wrap">
-      <table class="data-table data-table--compact">
+      <table class="data-table data-table--compact data-table--stack">
         <thead>
           <tr><th>Название</th><th class="num">Сумма</th><th>Дата</th><th>Категория</th></tr>
         </thead>
         <tbody>
           {% for row in recent_expenses %}
           <tr>
-            <td>{{ row.name }}</td>
-            <td class="num">{{ row.amount }}</td>
-            <td>{{ row.paid_date }}</td>
-            <td>{{ row.category }}</td>
+            <td data-label="Название">{{ row.name }}</td>
+            <td class="num" data-label="Сумма">{{ row.amount }}</td>
+            <td data-label="Дата">{{ row.paid_date }}</td>
+            <td data-label="Категория">{{ row.category }}</td>
           </tr>
           {% endfor %}
         </tbody>

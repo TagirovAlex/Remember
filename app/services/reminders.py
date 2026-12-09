@@ -7,13 +7,14 @@ datetimes, so every read normalizes them as UTC via :func:`ensure_utc`.
 
 import calendar
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Reminder
+from app.schemas import ReminderBase
 
 WEEKDAY_LABELS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 RECURRENCE_LABELS = {
@@ -218,6 +219,123 @@ def initial_next(
         if ends_on is not None and candidate.date() > ends_on:
             return None
     return candidate
+
+
+def build_schedule(
+    data: ReminderBase,
+    tz_name: str,
+    now_utc: datetime,
+    *,
+    allow_past_once: bool = False,
+) -> tuple[datetime, datetime | None]:
+    """Turn validated reminder data into UTC ``(start_at, next_at)``.
+
+    Shared by the web form and the JSON API so both calculate the first firing
+    identically. ``allow_past_once`` keeps an already fired one-off editable.
+    """
+    zone = get_zone(tz_name)
+    local_start = datetime.combine(
+        data.start_date, time.fromisoformat(data.start_time), tzinfo=zone
+    )
+    local_next = initial_next(
+        local_start,
+        data.recurrence,
+        now=now_utc.astimezone(zone),
+        weekdays=data.weekdays,
+        month_day=data.month_day,
+        interval_days=data.interval_days,
+        ends_on=data.ends_on,
+        anchor_date=data.start_date,
+    )
+    if local_next is None:
+        if data.recurrence == "once" and allow_past_once:
+            return local_start.astimezone(UTC), None
+        if data.recurrence == "once":
+            raise ValueError("Разовое напоминание должно быть в будущем")
+        raise ValueError("Нет будущих срабатываний в указанном расписании")
+    return local_start.astimezone(UTC), local_next.astimezone(UTC)
+
+
+def reminder_values(data: ReminderBase, start_at: datetime) -> dict:
+    """Map validated reminder data to model columns (``next_at`` separate)."""
+    values = data.model_dump(exclude={"start_date", "start_time"})
+    values["weekdays"] = serialize_weekdays(data.weekdays)
+    values["start_at"] = start_at
+    return values
+
+
+def schedule_changed(
+    reminder: Reminder, data: ReminderBase, start_at: datetime
+) -> bool:
+    """Whether the validated schedule differs from the stored reminder."""
+    return (
+        ensure_utc(reminder.start_at) != start_at
+        or reminder.recurrence != data.recurrence
+        or parse_weekdays(reminder.weekdays) != data.weekdays
+        or reminder.month_day != data.month_day
+        or reminder.interval_days != data.interval_days
+        or reminder.ends_on != data.ends_on
+    )
+
+
+def apply_reminder_update(
+    reminder: Reminder,
+    data: ReminderBase,
+    start_at: datetime,
+    next_at: datetime | None,
+    now_utc: datetime,
+) -> str:
+    """Apply validated values to a reminder.
+
+    Returns ``"finished"`` when reactivating an exhausted one-off series and
+    ``"updated"`` otherwise. Raises ValueError when a changed schedule has no
+    future occurrence.
+    """
+    was_active = reminder.is_active
+    changed = schedule_changed(reminder, data, start_at)
+    if changed and next_at is None:
+        raise ValueError("Нет будущих срабатываний в указанном расписании")
+    for key, value in reminder_values(data, start_at).items():
+        setattr(reminder, key, value)
+    if changed:
+        reminder.next_at = next_at
+    elif data.is_active and not was_active:
+        if next_at is None:
+            reminder.is_active = False
+            return "finished"
+        if reminder.next_at is None or ensure_utc(reminder.next_at) <= now_utc:
+            reminder.next_at = next_at
+    return "updated"
+
+
+def toggle_reminder(
+    reminder: Reminder, tz_name: str, now_utc: datetime
+) -> str:
+    """Flip a reminder between active and paused; recompute a stale ``next_at``.
+
+    Returns ``"paused"``, ``"enabled"`` or ``"finished"``.
+    """
+    reminder.is_active = not reminder.is_active
+    if not reminder.is_active:
+        return "paused"
+    if reminder.next_at is None or ensure_utc(reminder.next_at) <= now_utc:
+        zone = get_zone(tz_name)
+        local_start = to_local(reminder.start_at, tz_name)
+        next_at = initial_next(
+            local_start,
+            reminder.recurrence,
+            now=now_utc.astimezone(zone),
+            weekdays=parse_weekdays(reminder.weekdays),
+            month_day=reminder.month_day,
+            interval_days=reminder.interval_days,
+            ends_on=reminder.ends_on,
+            anchor_date=local_start.date(),
+        )
+        if next_at is None:
+            reminder.is_active = False
+            return "finished"
+        reminder.next_at = next_at.astimezone(UTC)
+    return "enabled"
 
 
 def next_after_send(

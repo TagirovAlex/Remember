@@ -3,6 +3,8 @@
 {% set user = request.state.user %}
 {% set raw_theme = (user.theme or 'ops') if user else 'ops' %}
 {% set theme = {'light': 'ops', 'dark': 'signal'}.get(raw_theme, raw_theme) %}
+{% set path = request.url.path %}
+{% set more_active = not (path == '/' or path.startswith('/servers') or path.startswith('/subscriptions') or path.startswith('/reminders')) %}
 {% macro nav_item(path, href, label, icon_name, exact=false) -%}
   {% set active = (path == href) if exact else path.startswith(href) %}
   <a class="nav-link {{ 'is-active' if active }}" href="{{ href }}"{% if active %} aria-current="page"{% endif %}>
@@ -21,7 +23,7 @@
 <html lang="ru" data-theme="{{ theme }}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Remember{% endblock %}</title>
   <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
   <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
@@ -33,7 +35,6 @@
   <button type="button" class="nav-scrim" data-nav-close aria-label="Закрыть меню" tabindex="-1"></button>
   <aside class="sidebar" id="sidebar" data-sidebar>
     {{ brand() }}
-    {% set path = request.url.path %}
     <nav class="side-nav" aria-label="Основная навигация">
       <div class="nav-section">
         <p class="nav-label">Учёт</p>
@@ -86,6 +87,24 @@
   </main>
 {% if user %}
   </div>
+  <nav class="bottom-nav" data-mobile-nav aria-label="Мобильная навигация">
+    <a class="bottom-nav-link {{ 'is-active' if path == '/' }}" href="/"{% if path == '/' %} aria-current="page"{% endif %}>
+      {{ helpers.icon('dashboard', 20) }}<span>Обзор</span>
+    </a>
+    <a class="bottom-nav-link {{ 'is-active' if path.startswith('/servers') }}" href="/servers"{% if path.startswith('/servers') %} aria-current="page"{% endif %}>
+      {{ helpers.icon('server', 20) }}<span>Серверы</span>
+    </a>
+    <a class="bottom-nav-link {{ 'is-active' if path.startswith('/subscriptions') }}" href="/subscriptions"{% if path.startswith('/subscriptions') %} aria-current="page"{% endif %}>
+      {{ helpers.icon('subscription', 20) }}<span>Подписки</span>
+    </a>
+    <a class="bottom-nav-link {{ 'is-active' if path.startswith('/reminders') }}" href="/reminders"{% if path.startswith('/reminders') %} aria-current="page"{% endif %}>
+      {{ helpers.icon('bell', 20) }}<span>Напоминания</span>
+    </a>
+    <button type="button" class="bottom-nav-link {{ 'is-active' if more_active }}" data-nav-toggle
+            aria-controls="sidebar" aria-expanded="false" aria-label="Ещё разделы">
+      {{ helpers.icon('menu', 20) }}<span>Ещё</span>
+    </button>
+  </nav>
 </div>
 <dialog class="confirm-dialog" data-confirm-dialog aria-labelledby="confirm-title" aria-describedby="confirm-message">
   <div class="confirm-body">
