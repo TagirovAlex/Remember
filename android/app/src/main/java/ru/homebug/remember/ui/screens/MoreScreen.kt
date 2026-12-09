@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +59,7 @@ fun MoreScreen(
     onOpenExpenses: () -> Unit,
     onOpenDevices: () -> Unit,
     onOpenPayments: () -> Unit,
+    onCheckUpdates: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -143,6 +145,13 @@ fun MoreScreen(
                         title = "Устройства",
                         subtitle = "Привязанные к аккаунту",
                         onClick = onOpenDevices,
+                    )
+                    HorizontalDivider(color = Hairline)
+                    MenuRow(
+                        icon = Icons.Outlined.Refresh,
+                        title = "Проверить обновления",
+                        subtitle = "Текущая версия ${BuildConfig.VERSION_NAME}",
+                        onClick = onCheckUpdates,
                     )
                     HorizontalDivider(color = Hairline)
                     MenuRow(

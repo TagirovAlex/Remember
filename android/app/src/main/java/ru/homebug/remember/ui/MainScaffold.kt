@@ -224,6 +224,7 @@ fun MainScaffold(
                         onOpenExpenses = { route = Route.Expenses },
                         onOpenDevices = { route = Route.Devices },
                         onOpenPayments = { route = Route.Payments },
+                        onCheckUpdates = { vm.checkForUpdates(force = true) },
                         onRefresh = vm::refresh,
                         onLogout = vm::logout,
                     )

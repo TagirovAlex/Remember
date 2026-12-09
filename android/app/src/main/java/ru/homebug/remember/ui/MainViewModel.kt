@@ -265,10 +265,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Updates ----------------------------------------------------------
 
-    fun checkForUpdates() {
+    fun checkForUpdates(force: Boolean = false) {
         viewModelScope.launch {
-            val manifest = runCatching { updateChecker.check() }.getOrNull() ?: return@launch
+            val manifest = runCatching { updateChecker.check(force = force) }.getOrNull()
             if (_auth.value.mode != AuthMode.Authenticated) return@launch
+            if (manifest == null) {
+                if (force) messageChannel.send("Обновлений нет")
+                return@launch
+            }
             _update.value = UpdateUiState(manifest = manifest)
             runCatching { updateChecker.markShown() }
         }
