@@ -40,6 +40,7 @@ import ru.homebug.remember.data.kindLabel
 import ru.homebug.remember.data.periodLabel
 import ru.homebug.remember.ui.AppData
 import ru.homebug.remember.ui.components.EmptyState
+import ru.homebug.remember.ui.components.EntityImage
 import ru.homebug.remember.ui.components.LoadingState
 import ru.homebug.remember.ui.components.PayButton
 import ru.homebug.remember.ui.components.RememberCard
@@ -118,6 +119,10 @@ private fun ServerCard(
 
     RememberCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            if (!server.imageUrl.isNullOrBlank()) {
+                EntityImage(server.imageUrl, 52.dp)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = server.name,

@@ -50,7 +50,7 @@ from app.schemas import (
 from app.services import reminders, twofactor
 from app.services import settings as settings_svc
 from app.services.billing import collect_digest, mark_paid_once, owned_payments
-from app.services.images import delete_image
+from app.services.images import delete_image, image_url
 
 router = APIRouter(prefix="/api/v1", tags=["api-v1"])
 
@@ -392,6 +392,7 @@ def _server_dict(server: Server) -> dict:
             server.billing_anchor.isoformat() if server.billing_anchor else None
         ),
         "is_active": server.is_active,
+        "image_url": image_url("server", server.id) if server.image else None,
     }
 
 
@@ -410,6 +411,7 @@ def _subscription_dict(sub: Subscription) -> dict:
         "status": sub.status,
         "url": sub.url,
         "notes": sub.notes,
+        "image_url": image_url("subscription", sub.id) if sub.image else None,
     }
 
 
@@ -421,6 +423,7 @@ def _expense_dict(expense: OneTimeExpense) -> dict:
         "paid_date": expense.paid_date.isoformat(),
         "category": expense.category,
         "notes": expense.notes,
+        "image_url": image_url("expense", expense.id) if expense.image else None,
     }
 
 

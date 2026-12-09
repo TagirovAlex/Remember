@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -28,6 +29,7 @@ import ru.homebug.remember.data.formatMoney
 import ru.homebug.remember.data.periodLabel
 import ru.homebug.remember.ui.AppData
 import ru.homebug.remember.ui.components.EmptyState
+import ru.homebug.remember.ui.components.EntityImage
 import ru.homebug.remember.ui.components.LoadingState
 import ru.homebug.remember.ui.components.PayButton
 import ru.homebug.remember.ui.components.RememberCard
@@ -106,6 +108,10 @@ private fun SubscriptionCard(subscription: Subscription, onPay: () -> Unit) {
 
     RememberCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            if (!subscription.imageUrl.isNullOrBlank()) {
+                EntityImage(subscription.imageUrl, 52.dp)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = subscription.name,

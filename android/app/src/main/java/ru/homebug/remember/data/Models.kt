@@ -88,6 +88,7 @@ data class Server(
     @SerialName("next_due") val nextDue: String = "",
     @SerialName("billing_anchor") val billingAnchor: String? = null,
     @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("image_url") val imageUrl: String? = null,
 )
 
 @Serializable
@@ -103,6 +104,7 @@ data class Subscription(
     val status: String = "active",
     val url: String? = null,
     val notes: String? = null,
+    @SerialName("image_url") val imageUrl: String? = null,
 )
 
 @Serializable
@@ -129,6 +131,7 @@ data class Expense(
     @SerialName("paid_date") val paidDate: String = "",
     val category: String? = null,
     val notes: String? = null,
+    @SerialName("image_url") val imageUrl: String? = null,
 )
 
 @Serializable

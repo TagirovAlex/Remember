@@ -54,14 +54,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import ru.homebug.remember.BuildConfig
+import ru.homebug.remember.data.AppGraph
 import ru.homebug.remember.data.formatDate
 import ru.homebug.remember.ui.theme.Brass
 import ru.homebug.remember.ui.theme.Graphite
@@ -452,5 +459,28 @@ fun AmountField(
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+fun EntityImage(imageUrl: String?, size: Dp = 52.dp, modifier: Modifier = Modifier) {
+    if (imageUrl.isNullOrBlank()) return
+    val context = LocalContext.current
+    val token = remember(imageUrl) { AppGraph.repository(context).session.accessToken }
+    val request = remember(imageUrl, token) {
+        ImageRequest.Builder(context)
+            .data(BuildConfig.WEB_BASE_URL + imageUrl)
+            .apply { if (!token.isNullOrBlank()) addHeader("Authorization", "Bearer $token") }
+            .crossfade(true)
+            .build()
+    }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(GraphiteElevated),
     )
 }
