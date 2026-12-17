@@ -111,7 +111,7 @@ async def test_token_is_refreshed_when_expiry_is_near(monkeypatch):
     assert credentials.refresh_calls == 1
 
 
-def test_build_message_includes_android_channel_and_string_data():
+def test_build_message_is_data_only_with_string_data():
     message = push.build_message(
         "token",
         "Title",
@@ -119,13 +119,27 @@ def test_build_message_includes_android_channel_and_string_data():
         {"reminder_id": 7, "type": "reminder"},
     )
     assert message["token"] == "token"
-    assert message["notification"] == {"title": "Title", "body": "Body"}
-    assert message["android"]["priority"] == "high"
-    assert message["android"]["notification"] == {
-        "channel_id": "remember_reminders",
-        "click_action": "OPEN_REMINDERS",
+    assert "notification" not in message
+    assert "notification" not in message["android"]
+    assert message["android"] == {"priority": "high"}
+    assert message["data"]["title"] == "Title"
+    assert message["data"]["body"] == "Body"
+    assert message["data"]["reminder_id"] == "7"
+    assert message["data"]["type"] == "reminder"
+
+
+def test_build_message_overrides_title_and_body_from_data():
+    message = push.build_message(
+        "token",
+        "Title",
+        "Body",
+        {"title": "Old", "body": "Old body", "type": "digest"},
+    )
+    assert message["data"] == {
+        "title": "Title",
+        "body": "Body",
+        "type": "digest",
     }
-    assert message["data"] == {"reminder_id": "7", "type": "reminder"}
 
 
 async def test_send_push_filters_devices_and_payload(factory, monkeypatch):
@@ -160,7 +174,9 @@ async def test_send_push_filters_devices_and_payload(factory, monkeypatch):
     assert tokens == {"first", "second"}
     assert all("ru-remember-host" in url for url, _, _ in calls)
     message = calls[0][2]
-    assert message["notification"] == {"title": "Title", "body": "Body"}
+    assert "notification" not in message
+    assert message["data"]["title"] == "Title"
+    assert message["data"]["body"] == "Body"
     assert message["data"]["reminder_id"] == str(first)
 
 

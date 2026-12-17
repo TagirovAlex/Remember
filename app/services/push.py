@@ -23,7 +23,6 @@ logger = logging.getLogger(__name__)
 
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 FCM_ENDPOINT = "https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
-CHANNEL_ID = "remember_reminders"
 UNREGISTERED_CODES = frozenset(
     {
         "UNREGISTERED",
@@ -133,21 +132,21 @@ def build_message(
     body: str,
     data: Mapping[str, object] | None = None,
 ) -> dict:
-    """Build one FCM v1 message; ``data`` values are coerced to strings."""
-    message: dict = {
+    """Build one data-only FCM v1 message; ``data`` values are coerced to strings.
+
+    Data-only messages reach ``RememberMessagingService.onMessageReceived`` both
+    in the foreground and in the background, so the Android client can show the
+    local notification and archive it. ``title`` and ``body`` are always placed
+    in ``data`` and override any values with the same keys passed via ``data``.
+    """
+    payload = {str(key): str(value) for key, value in (data or {}).items()}
+    payload["title"] = title
+    payload["body"] = body
+    return {
         "token": token,
-        "notification": {"title": title, "body": body},
-        "android": {
-            "priority": "high",
-            "notification": {
-                "channel_id": CHANNEL_ID,
-                "click_action": "OPEN_REMINDERS",
-            },
-        },
+        "data": payload,
+        "android": {"priority": "high"},
     }
-    if data:
-        message["data"] = {str(key): str(value) for key, value in data.items()}
-    return message
 
 
 def _extract_error_code(response: httpx.Response) -> str | None:

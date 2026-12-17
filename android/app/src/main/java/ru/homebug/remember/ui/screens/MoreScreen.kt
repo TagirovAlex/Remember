@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ fun MoreScreen(
     data: AppData,
     admin: AdminState,
     onOpenExpenses: () -> Unit,
+    onOpenNotifications: () -> Unit,
     onOpenDevices: () -> Unit,
     onOpenPayments: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -172,6 +174,13 @@ fun MoreScreen(
                         title = "Расходы",
                         subtitle = "Разовые платежи",
                         onClick = onOpenExpenses,
+                    )
+                    HorizontalDivider(color = Hairline)
+                    MenuRow(
+                        icon = Icons.Outlined.Notifications,
+                        title = "Уведомления",
+                        subtitle = "Архив полученных сообщений",
+                        onClick = onOpenNotifications,
                     )
                     HorizontalDivider(color = Hairline)
                     MenuRow(

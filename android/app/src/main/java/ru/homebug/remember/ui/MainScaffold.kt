@@ -32,6 +32,7 @@ import ru.homebug.remember.ui.screens.DevicesScreen
 import ru.homebug.remember.ui.screens.ExpenseFormScreen
 import ru.homebug.remember.ui.screens.ExpensesScreen
 import ru.homebug.remember.ui.screens.MoreScreen
+import ru.homebug.remember.ui.screens.NotificationsScreen
 import ru.homebug.remember.ui.screens.PaymentsScreen
 import ru.homebug.remember.ui.screens.ReminderFormScreen
 import ru.homebug.remember.ui.screens.RemindersScreen
@@ -59,6 +60,7 @@ private object Route {
     const val Expenses = "expenses"
     const val Devices = "devices"
     const val Payments = "payments"
+    const val Notifications = "notifications"
     const val ReminderForm = "reminder_form"
 }
 
@@ -128,6 +130,14 @@ fun MainScaffold(
             refreshing = data.paymentsRefreshing,
             onBack = { route = null },
             onRefresh = vm::refreshPayments,
+        )
+
+        Route.Notifications -> NotificationsScreen(
+            data = data,
+            refreshing = data.notificationsRefreshing,
+            onBack = { route = null },
+            onRefresh = vm::refreshNotifications,
+            onClear = vm::clearNotifications,
         )
 
         Route.ReminderForm -> {
@@ -241,6 +251,7 @@ fun MainScaffold(
                         data = data,
                         admin = admin,
                         onOpenExpenses = { route = Route.Expenses },
+                        onOpenNotifications = { route = Route.Notifications },
                         onOpenDevices = { route = Route.Devices },
                         onOpenPayments = { route = Route.Payments },
                         onCheckUpdates = { vm.checkForUpdates(force = true) },

@@ -38,6 +38,12 @@ fun formatDateTime(iso: String?): String {
     }
 }
 
+/** Format epoch milliseconds in the device time zone as `DD.MM.YYYY HH:mm`. */
+fun formatDateTime(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis)
+        .atZone(ZoneId.systemDefault())
+        .format(dateTimeFormat)
+
 fun periodLabel(period: String): String = when (period) {
     "monthly" -> "мес."
     "quarterly" -> "квартал"

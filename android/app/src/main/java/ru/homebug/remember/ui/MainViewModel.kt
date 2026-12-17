@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import ru.homebug.remember.data.AppGraph
 import ru.homebug.remember.data.Dashboard
@@ -31,6 +33,8 @@ import ru.homebug.remember.data.Subscription
 import ru.homebug.remember.data.SubscriptionCreate
 import ru.homebug.remember.data.update.InstallResult
 import ru.homebug.remember.data.userMessage
+import ru.homebug.remember.push.ArchivedNotification
+import ru.homebug.remember.push.NotificationArchive
 import ru.homebug.remember.push.PushRegistrar
 
 enum class AuthMode { Checking, Biometric, Credentials, TwoFactor, Authenticated }
@@ -52,6 +56,7 @@ data class AppData(
     val expenses: List<Expense> = emptyList(),
     val payments: List<Payment> = emptyList(),
     val devices: List<Device> = emptyList(),
+    val notifications: List<ArchivedNotification> = emptyList(),
     val profile: Profile? = null,
     val loading: Boolean = false,
     val dashboardRefreshing: Boolean = false,
@@ -60,6 +65,7 @@ data class AppData(
     val remindersRefreshing: Boolean = false,
     val expensesRefreshing: Boolean = false,
     val paymentsRefreshing: Boolean = false,
+    val notificationsRefreshing: Boolean = false,
 )
 
 /** Holds authentication state and the shared data snapshot for all screens. */
@@ -84,7 +90,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val messageChannel = Channel<String>(Channel.BUFFERED)
     val messages = messageChannel.receiveAsFlow()
 
+    private val notificationsMutex = Mutex()
+
     init {
+        viewModelScope.launch {
+            NotificationArchive.revision.collect { _ ->
+                if (_auth.value.mode != AuthMode.Authenticated) return@collect
+                try {
+                    reloadNotifications()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Unit
+                }
+            }
+        }
         viewModelScope.launch {
             repository.session.load()
             bootstrap()
@@ -209,6 +229,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 enterAuthenticated()
             } catch (error: SessionExpiredException) {
                 repository.session.clearTokens()
+                runCatching { NotificationArchive.clear(getApplication()) }
+                _data.value = AppData()
+                _update.value = UpdateUiState()
+                _admin.value = AdminState()
                 _auth.value = AuthState(
                     mode = AuthMode.Credentials,
                     username = repository.session.username.orEmpty(),
@@ -217,6 +241,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                runCatching { NotificationArchive.clear(getApplication()) }
+                _data.value = AppData()
+                _update.value = UpdateUiState()
+                _admin.value = AdminState()
                 _auth.value = AuthState(
                     mode = AuthMode.Credentials,
                     username = repository.session.username.orEmpty(),
@@ -241,6 +269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { repository.deletePush(deviceId) }
                 runCatching { repository.revokeDevice(deviceId) }
             }
+            runCatching { NotificationArchive.clear(getApplication()) }
             repository.session.clearAll()
             _auth.value = AuthState(mode = AuthMode.Credentials)
             _data.value = AppData()
@@ -320,6 +349,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val payments = repository.payments()
         _data.update { it.copy(payments = payments) }
+    }
+
+    fun refreshNotifications() = refreshPart(
+        start = { it.copy(notificationsRefreshing = true) },
+        finish = { it.copy(notificationsRefreshing = false) },
+    ) {
+        reloadNotifications()
+    }
+
+    fun clearNotifications() {
+        viewModelScope.launch {
+            try {
+                notificationsMutex.withLock {
+                    NotificationArchive.clear(getApplication())
+                    _data.update { it.copy(notifications = emptyList()) }
+                }
+                messageChannel.send("Архив уведомлений очищен")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                messageChannel.send(error.message ?: "Не удалось очистить архив уведомлений")
+            }
+        }
+    }
+
+    private suspend fun reloadNotifications() {
+        notificationsMutex.withLock {
+            if (_auth.value.mode != AuthMode.Authenticated) return
+            val notifications = NotificationArchive.list(getApplication())
+            if (_auth.value.mode != AuthMode.Authenticated) return
+            _data.update { it.copy(notifications = notifications) }
+        }
     }
 
     private fun refreshPart(
@@ -500,6 +561,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     profile = profile.await(),
                     loading = false,
                 )
+                try {
+                    reloadNotifications()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Unit
+                }
             }
         } catch (error: SessionExpiredException) {
             forceLogout()
@@ -599,6 +667,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun forceLogout() {
         repository.session.clearTokens()
+        runCatching { NotificationArchive.clear(getApplication()) }
         _auth.value = AuthState(
             mode = AuthMode.Credentials,
             username = repository.session.username.orEmpty(),
