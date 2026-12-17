@@ -1231,12 +1231,12 @@ async def delete_expense_image(
     )
 
 
-def _reminder_defaults() -> dict:
+def _reminder_defaults(start_date: date, start_time: str) -> dict:
     return {
         "title": "",
         "notes": "",
-        "start_date": "",
-        "start_time": "09:00",
+        "start_date": start_date.isoformat(),
+        "start_time": start_time,
         "recurrence": "once",
         "weekdays": [],
         "month_day": "",
@@ -1269,9 +1269,12 @@ async def list_reminders(request: Request, session: SessionDep):
 
 @router.get("/reminders/new", dependencies=[Depends(get_current_user)])
 async def new_reminder(request: Request, session: SessionDep):
-    today = await _today(session)
-    defaults = _reminder_defaults()
-    defaults["start_date"] = today.isoformat()
+    tz_name = await settings_svc.tz(session)
+    local_now = datetime.now(_get_zone(tz_name))
+    default_start = reminders.next_full_hour(local_now)
+    defaults = _reminder_defaults(
+        default_start.date(), default_start.strftime("%H:%M")
+    )
     return templates.TemplateResponse(
         request,
         "reminder_form.html",

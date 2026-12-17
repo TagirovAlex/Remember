@@ -60,6 +60,17 @@ def get_zone(name: str | None) -> ZoneInfo:
     return ZoneInfo("UTC")
 
 
+def next_full_hour(local_now: datetime) -> datetime:
+    """Return the next whole hour strictly after ``local_now``.
+
+    Preserves the timezone of ``local_now``: 13:45 becomes 14:00, while
+    23:30 becomes 00:00 on the following day.
+    """
+    return local_now.replace(
+        minute=0, second=0, microsecond=0
+    ) + timedelta(hours=1)
+
+
 def parse_weekdays(raw: str | None) -> list[int]:
     """Parse a CSV of Python weekdays (0=Mon..6=Sun); invalid items are skipped."""
     if not raw:

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,9 +43,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Locale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ru.homebug.remember.BuildConfig
@@ -382,6 +386,89 @@ fun DateField(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text(label) },
+                placeholder = { Text("ЧЧ:ММ") },
+                trailingIcon = {
+                    Icon(
+                        Icons.Outlined.Schedule,
+                        contentDescription = "Выбрать время",
+                        tint = Muted,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { showPicker = true },
+            )
+        }
+    }
+
+    if (showPicker) {
+        val initial = remember(value) {
+            runCatching {
+                val parts = value.split(":")
+                parts[0].toInt() to parts[1].toInt()
+            }.getOrNull()?.takeIf { (hour, minute) ->
+                hour in 0..23 && minute in 0..59
+            }
+        }
+        val pickerState = rememberTimePickerState(
+            initialHour = initial?.first ?: 9,
+            initialMinute = initial?.second ?: 0,
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            title = { Text(label) },
+            text = {
+                Box(
+                    Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TimePicker(state = pickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onValueChange(
+                            String.format(
+                                Locale.US,
+                                "%02d:%02d",
+                                pickerState.hour,
+                                pickerState.minute,
+                            ),
+                        )
+                        showPicker = false
+                    },
+                ) { Text("Готово") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) { Text("Отмена") }
+            },
+        )
     }
 }
 

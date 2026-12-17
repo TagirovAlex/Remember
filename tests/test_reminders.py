@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -7,6 +8,36 @@ from app.schemas import ReminderBase
 from app.services import reminders
 
 BASE = datetime(2026, 1, 5, 10, 0, tzinfo=UTC)
+
+
+def test_next_full_hour_rounds_up_to_next_hour():
+    assert reminders.next_full_hour(
+        datetime(2026, 5, 10, 13, 45, tzinfo=UTC)
+    ) == datetime(2026, 5, 10, 14, 0, tzinfo=UTC)
+
+
+def test_next_full_hour_rolls_over_midnight():
+    assert reminders.next_full_hour(
+        datetime(2026, 5, 10, 23, 30, tzinfo=UTC)
+    ) == datetime(2026, 5, 11, 0, 0, tzinfo=UTC)
+
+
+def test_next_full_hour_is_strictly_future():
+    assert reminders.next_full_hour(
+        datetime(2026, 5, 10, 14, 0, tzinfo=UTC)
+    ) == datetime(2026, 5, 10, 15, 0, tzinfo=UTC)
+    assert reminders.next_full_hour(
+        datetime(2026, 5, 10, 13, 0, 1, 500, tzinfo=UTC)
+    ) == datetime(2026, 5, 10, 14, 0, tzinfo=UTC)
+
+
+def test_next_full_hour_preserves_timezone():
+    zone = ZoneInfo("Europe/Moscow")
+    result = reminders.next_full_hour(
+        datetime(2026, 5, 10, 13, 45, tzinfo=zone)
+    )
+    assert result == datetime(2026, 5, 10, 14, 0, tzinfo=zone)
+    assert result.tzinfo == zone
 
 
 def test_next_occurrence_daily():

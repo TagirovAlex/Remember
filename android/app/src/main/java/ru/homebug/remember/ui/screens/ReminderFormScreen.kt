@@ -38,13 +38,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import ru.homebug.remember.data.Reminder
 import ru.homebug.remember.data.ReminderPatch
 import ru.homebug.remember.data.weekdayShort
 import ru.homebug.remember.ui.components.DateField
 import ru.homebug.remember.ui.components.FormScaffold
+import ru.homebug.remember.ui.components.TimeField
 import ru.homebug.remember.ui.theme.Brass
 import ru.homebug.remember.ui.theme.Graphite
 import ru.homebug.remember.ui.theme.GraphiteSoft
@@ -80,13 +83,31 @@ fun ReminderFormScreen(
         }.getOrNull()
     }
 
+    val defaultStart = remember(formKey, isCreate) {
+        if (isCreate) {
+            LocalDateTime.now(zone)
+                .truncatedTo(ChronoUnit.HOURS)
+                .plusHours(1)
+        } else {
+            null
+        }
+    }
+
     var title by rememberSaveable(formKey) { mutableStateOf(reminder?.title.orEmpty()) }
     var notes by rememberSaveable(formKey) { mutableStateOf(reminder?.notes.orEmpty()) }
     var startDate by rememberSaveable(formKey) {
-        mutableStateOf(localStart?.toLocalDate()?.toString() ?: LocalDate.now().toString())
+        mutableStateOf(
+            localStart?.toLocalDate()?.toString()
+                ?: defaultStart?.toLocalDate()?.toString()
+                ?: LocalDate.now(zone).toString(),
+        )
     }
     var startTime by rememberSaveable(formKey) {
-        mutableStateOf(localStart?.toLocalTime()?.format(TIME_FORMAT) ?: "09:00")
+        mutableStateOf(
+            localStart?.toLocalTime()?.format(TIME_FORMAT)
+                ?: defaultStart?.toLocalTime()?.format(TIME_FORMAT)
+                ?: "09:00",
+        )
     }
     var recurrence by rememberSaveable(formKey) {
         mutableStateOf(reminder?.recurrence ?: "once")
@@ -140,14 +161,10 @@ fun ReminderFormScreen(
                 value = startDate,
                 onValueChange = { startDate = it },
             )
-            OutlinedTextField(
+            TimeField(
+                label = "Время",
                 value = startTime,
-                onValueChange = { startTime = it.take(5) },
-                label = { Text("Время") },
-                placeholder = { Text("ЧЧ:ММ") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                onValueChange = { startTime = it },
             )
 
             Text("Повторение", style = MaterialTheme.typography.labelLarge, color = Muted)

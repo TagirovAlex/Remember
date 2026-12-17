@@ -12,6 +12,7 @@ from app.config import settings
 from app.db import get_session
 from app.factory import create_app
 from app.models import Base, Reminder, User
+from app.routers import web
 from app.security import hash_password
 from app.services import reminders
 
@@ -164,6 +165,47 @@ async def test_new_reminder_form_renders_all_fields(client):
         "is_active",
     ):
         assert f'name="{name}"' in response.text
+
+
+def _freeze_web_now(monkeypatch, moment: datetime) -> None:
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return moment.replace(tzinfo=None)
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(web, "datetime", FrozenDateTime)
+
+
+async def test_new_reminder_form_defaults_to_next_hour(client, monkeypatch):
+    monkeypatch.setattr(settings, "tz", "UTC")
+    _freeze_web_now(monkeypatch, datetime(2026, 5, 10, 13, 45, tzinfo=UTC))
+    await _login(client)
+    response = await client.get("/reminders/new")
+    assert response.status_code == 200
+    assert 'name="start_date" value="2026-05-10"' in response.text
+    assert 'name="start_time" value="14:00"' in response.text
+
+
+async def test_new_reminder_form_defaults_across_midnight(client, monkeypatch):
+    monkeypatch.setattr(settings, "tz", "UTC")
+    _freeze_web_now(monkeypatch, datetime(2026, 5, 10, 23, 30, tzinfo=UTC))
+    await _login(client)
+    response = await client.get("/reminders/new")
+    assert response.status_code == 200
+    assert 'name="start_date" value="2026-05-11"' in response.text
+    assert 'name="start_time" value="00:00"' in response.text
+
+
+async def test_new_reminder_form_uses_configured_timezone(client, monkeypatch):
+    monkeypatch.setattr(settings, "tz", "Europe/Moscow")
+    _freeze_web_now(monkeypatch, datetime(2026, 5, 10, 10, 45, tzinfo=UTC))
+    await _login(client)
+    response = await client.get("/reminders/new")
+    assert response.status_code == 200
+    assert 'name="start_date" value="2026-05-10"' in response.text
+    assert 'name="start_time" value="14:00"' in response.text
 
 
 async def test_create_monthly_reminder(client, session_factory):
