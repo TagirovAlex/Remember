@@ -464,6 +464,7 @@ def _reminder_dict(reminder: Reminder) -> dict:
         "ends_on": reminder.ends_on.isoformat() if reminder.ends_on else None,
         "is_active": reminder.is_active,
         "last_sent_at": _iso_utc(reminder.last_sent_at),
+        "archived_at": _iso_utc(reminder.archived_at),
     }
 
 
@@ -1106,8 +1107,28 @@ async def list_reminders(user: UserDep, session: SessionDep) -> dict:
     rows = (
         await session.scalars(
             select(Reminder)
-            .where(Reminder.owner_id == user.id)
+            .where(
+                Reminder.owner_id == user.id,
+                Reminder.archived_at.is_(None),
+            )
             .order_by(Reminder.is_active.desc(), Reminder.next_at)
+        )
+    ).all()
+    items = [_reminder_dict(reminder) for reminder in rows]
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/reminders/archive")
+async def list_archived_reminders(user: UserDep, session: SessionDep) -> dict:
+    """Return the owner's archived reminders, most recently archived first."""
+    rows = (
+        await session.scalars(
+            select(Reminder)
+            .where(
+                Reminder.owner_id == user.id,
+                Reminder.archived_at.is_not(None),
+            )
+            .order_by(Reminder.archived_at.desc(), Reminder.id.desc())
         )
     ).all()
     items = [_reminder_dict(reminder) for reminder in rows]
@@ -1151,6 +1172,8 @@ async def update_reminder(
     session: SessionDep,
 ) -> dict:
     reminder = await _get_owned(session, Reminder, reminder_id, user.id)
+    if reminder.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Напоминание в архиве")
     tz_name = await settings_svc.tz(session)
     now = datetime.now(UTC)
     local_start = reminders.to_local(reminder.start_at, tz_name)
@@ -1196,6 +1219,8 @@ async def toggle_reminder(
 ) -> dict:
     """Pause or resume a reminder, recomputing ``next_at`` when resuming."""
     reminder = await _get_owned(session, Reminder, reminder_id, user.id)
+    if reminder.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Напоминание в архиве")
     tz_name = await settings_svc.tz(session)
     reminders.toggle_reminder(reminder, tz_name, datetime.now(UTC))
     await session.commit()

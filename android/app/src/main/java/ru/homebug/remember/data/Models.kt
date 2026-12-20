@@ -153,6 +153,7 @@ data class Reminder(
     @SerialName("ends_on") val endsOn: String? = null,
     @SerialName("is_active") val isActive: Boolean = true,
     @SerialName("last_sent_at") val lastSentAt: String? = null,
+    @SerialName("archived_at") val archivedAt: String? = null,
 )
 
 @Serializable

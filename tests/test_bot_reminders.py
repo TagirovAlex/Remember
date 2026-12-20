@@ -60,16 +60,26 @@ async def _add_admin(factory, *, subscribed: bool = True) -> User:
         return user
 
 
-async def _add_reminder(factory, owner_id: int, *, recurrence: str = "daily") -> int:
+async def _add_reminder(
+    factory,
+    owner_id: int,
+    *,
+    recurrence: str = "daily",
+    is_active: bool = True,
+    ends_on=None,
+    title: str = "Проверить бэкап",
+) -> int:
     async with factory() as session:
         now = datetime.now(UTC)
         reminder = Reminder(
             owner_id=owner_id,
-            title="Проверить бэкап",
+            title=title,
             notes="не забыть",
             start_at=now - timedelta(days=1),
             next_at=now - timedelta(minutes=1),
             recurrence=recurrence,
+            is_active=is_active,
+            ends_on=ends_on,
         )
         session.add(reminder)
         await session.commit()
@@ -121,6 +131,7 @@ async def test_send_due_reminder_and_advance_next(factory):
     async with factory() as session:
         reminder = await session.get(Reminder, reminder_id)
         assert reminder.is_active is True
+        assert reminder.archived_at is None
         assert reminder.last_sent_at is not None
         assert ensure_utc(reminder.next_at) > datetime.now(UTC)
 
@@ -136,6 +147,79 @@ async def test_send_once_deactivates(factory):
     async with factory() as session:
         reminder = await session.get(Reminder, reminder_id)
         assert reminder.is_active is False
+        assert reminder.archived_at is not None
+
+
+async def test_send_recurring_final_archives(factory):
+    user = await _add_admin(factory)
+    reminder_id = await _add_reminder(
+        factory,
+        user.id,
+        recurrence="daily",
+        ends_on=(datetime.now(UTC) - timedelta(days=1)).date(),
+    )
+    bot = _FakeBot()
+
+    sent = await send_due_reminders(bot, factory=factory)
+
+    assert sent == 1
+    async with factory() as session:
+        reminder = await session.get(Reminder, reminder_id)
+        assert reminder.is_active is False
+        assert reminder.archived_at is not None
+
+
+async def test_failed_once_delivery_is_not_archived(factory, monkeypatch):
+    user = await _add_admin(factory, subscribed=False)
+    reminder_id = await _add_reminder(factory, user.id, recurrence="once")
+    await _add_device(factory, user.id)
+    monkeypatch.setattr("app.services.push.enabled", lambda: True)
+
+    async def fake_push(session, owner_id, title, body, data) -> int:
+        return 0
+
+    monkeypatch.setattr("app.services.push.send_reminder_push", fake_push)
+
+    sent = await deliver_due(factory)
+
+    assert sent == 0
+    async with factory() as session:
+        reminder = await session.get(Reminder, reminder_id)
+        assert reminder.is_active is True
+        assert reminder.archived_at is None
+        assert reminder.last_sent_at is None
+
+
+async def test_paused_reminder_is_not_delivered_or_archived(factory):
+    user = await _add_admin(factory)
+    reminder_id = await _add_reminder(
+        factory, user.id, recurrence="once", is_active=False
+    )
+    bot = _FakeBot()
+
+    sent = await send_due_reminders(bot, factory=factory)
+
+    assert sent == 0
+    async with factory() as session:
+        reminder = await session.get(Reminder, reminder_id)
+        assert reminder.is_active is False
+        assert reminder.archived_at is None
+
+
+async def test_archived_reminder_is_not_delivered(factory):
+    user = await _add_admin(factory)
+    reminder_id = await _add_reminder(factory, user.id, recurrence="daily")
+    async with factory() as session:
+        reminder = await session.get(Reminder, reminder_id)
+        reminder.archived_at = datetime.now(UTC)
+        reminder.is_active = False
+        await session.commit()
+    bot = _FakeBot()
+
+    sent = await send_due_reminders(bot, factory=factory)
+
+    assert sent == 0
+    assert bot.messages == []
 
 
 async def test_send_without_subscriber_does_not_fail(factory):
@@ -287,3 +371,112 @@ def test_render_reminder_text_contains_schedule_and_time():
     assert text.startswith("Напоминание\n\nОплатить сервер\nкарта\n\n")
     assert "15-го числа" in text
     assert "15.09.2026 12:00" in text
+
+
+async def test_bot_reminder_list_excludes_archived(factory):
+    from app.bot import handlers
+
+    user = await _add_admin(factory)
+    active_id = await _add_reminder(factory, user.id, title="Активное")
+    archived_id = await _add_reminder(factory, user.id, title="Архивное")
+    async with factory() as session:
+        archived = await session.get(Reminder, archived_id)
+        archived.archived_at = datetime.now(UTC)
+        archived.is_active = False
+        await session.commit()
+        text, keyboard = await handlers._reminder_list_data(session, user.id)
+    assert "Активное" in text
+    assert "Архивное" not in text
+    buttons = [
+        button.callback_data
+        for row in keyboard.inline_keyboard
+        for button in row
+        if button.callback_data
+    ]
+    assert f"rem:{active_id}" in buttons
+    assert f"rem:{archived_id}" not in buttons
+
+
+class _ActionCallback:
+    def __init__(self, data: str) -> None:
+        from types import SimpleNamespace
+
+        self.data = data
+        self.answers: list[str | None] = []
+        self.edited: list[tuple[str, object]] = []
+        self.message = SimpleNamespace(
+            chat=SimpleNamespace(id=555),
+            edit_text=self._edit,
+        )
+
+    async def _edit(self, text, reply_markup=None) -> None:
+        self.edited.append((text, reply_markup))
+
+    async def answer(self, text=None, **kwargs) -> None:
+        self.answers.append(text)
+
+
+async def test_bot_toggle_finished_once_archives(factory, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.bot import handlers
+
+    user = await _add_admin(factory)
+    async with factory() as session:
+        now = datetime.now(UTC)
+        reminder = Reminder(
+            owner_id=user.id,
+            title="Разовое",
+            start_at=now - timedelta(days=1),
+            next_at=now - timedelta(days=1),
+            recurrence="once",
+            is_active=False,
+        )
+        session.add(reminder)
+        await session.commit()
+        reminder_id = reminder.id
+
+    async def fake_owner(session, chat_id):
+        return SimpleNamespace(id=user.id)
+
+    monkeypatch.setattr(handlers, "session_factory", lambda: factory())
+    monkeypatch.setattr(handlers, "_owner", fake_owner)
+
+    callback = _ActionCallback(f"ract:toggle:{reminder_id}")
+    await handlers.on_reminder_action(callback, None)
+
+    async with factory() as session:
+        stored = await session.get(Reminder, reminder_id)
+        assert stored.is_active is False
+        assert stored.archived_at is not None
+    assert callback.answers == ["Больше нет будущих срабатываний"]
+
+
+async def test_bot_actions_reject_archived_reminder(factory, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.bot import handlers
+
+    user = await _add_admin(factory)
+    reminder_id = await _add_reminder(factory, user.id)
+    archived_at = datetime.now(UTC)
+    async with factory() as session:
+        reminder = await session.get(Reminder, reminder_id)
+        reminder.is_active = False
+        reminder.archived_at = archived_at
+        await session.commit()
+
+    async def fake_owner(session, chat_id):
+        return SimpleNamespace(id=user.id)
+
+    monkeypatch.setattr(handlers, "session_factory", lambda: factory())
+    monkeypatch.setattr(handlers, "_owner", fake_owner)
+
+    callback = _ActionCallback(f"ract:toggle:{reminder_id}")
+    await handlers.on_reminder_action(callback, None)
+
+    async with factory() as session:
+        stored = await session.get(Reminder, reminder_id)
+        assert stored.archived_at is not None
+        assert stored.is_active is False
+    assert callback.answers == ["Напоминание не найдено"]

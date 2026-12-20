@@ -9,6 +9,7 @@
     <p class="page-meta">Активных {{ active_count }} · Остановленных {{ paused_count }}</p>
   </div>
   <div class="page-actions">
+    <a class="btn btn--secondary" href="/reminders/archive">{{ helpers.icon('database', 16) }}Архив ({{ archived_count }})</a>
     <a class="btn" href="/reminders/new">{{ helpers.icon('plus', 16) }}Новое напоминание</a>
   </div>
 </div>

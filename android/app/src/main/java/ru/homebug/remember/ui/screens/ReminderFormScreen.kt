@@ -44,6 +44,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import ru.homebug.remember.data.Reminder
 import ru.homebug.remember.data.ReminderPatch
+import ru.homebug.remember.data.reminderCopyDefaults
 import ru.homebug.remember.data.weekdayShort
 import ru.homebug.remember.ui.components.DateField
 import ru.homebug.remember.ui.components.FormScaffold
@@ -72,10 +73,19 @@ fun ReminderFormScreen(
     reminder: Reminder?,
     onBack: () -> Unit,
     onSave: (ReminderPatch) -> Unit,
+    copyFrom: Reminder? = null,
 ) {
-    val formKey = reminder?.id ?: 0
+    val isCopy = copyFrom != null
+    val formKey = when {
+        copyFrom != null -> -copyFrom.id
+        reminder != null -> reminder.id
+        else -> 0
+    }
     val isCreate = reminder == null
     val zone = remember { ZoneId.systemDefault() }
+    val copyDefaults = remember(formKey, copyFrom) {
+        copyFrom?.let { reminderCopyDefaults(it, Instant.now(), zone) }
+    }
     val localStart = remember(formKey, reminder?.startAt, reminder?.nextAt) {
         runCatching {
             Instant.parse(reminder?.startAt ?: reminder?.nextAt ?: "")
@@ -93,44 +103,63 @@ fun ReminderFormScreen(
         }
     }
 
-    var title by rememberSaveable(formKey) { mutableStateOf(reminder?.title.orEmpty()) }
-    var notes by rememberSaveable(formKey) { mutableStateOf(reminder?.notes.orEmpty()) }
+    var title by rememberSaveable(formKey) {
+        mutableStateOf(copyFrom?.title ?: reminder?.title.orEmpty())
+    }
+    var notes by rememberSaveable(formKey) {
+        mutableStateOf(copyFrom?.notes ?: reminder?.notes.orEmpty())
+    }
     var startDate by rememberSaveable(formKey) {
         mutableStateOf(
-            localStart?.toLocalDate()?.toString()
+            copyDefaults?.startDate
+                ?: localStart?.toLocalDate()?.toString()
                 ?: defaultStart?.toLocalDate()?.toString()
                 ?: LocalDate.now(zone).toString(),
         )
     }
     var startTime by rememberSaveable(formKey) {
         mutableStateOf(
-            localStart?.toLocalTime()?.format(TIME_FORMAT)
+            copyDefaults?.startTime
+                ?: localStart?.toLocalTime()?.format(TIME_FORMAT)
                 ?: defaultStart?.toLocalTime()?.format(TIME_FORMAT)
                 ?: "09:00",
         )
     }
     var recurrence by rememberSaveable(formKey) {
-        mutableStateOf(reminder?.recurrence ?: "once")
+        mutableStateOf(copyFrom?.recurrence ?: reminder?.recurrence ?: "once")
     }
     var weekdayMask by rememberSaveable(formKey) {
         mutableStateOf(
-            reminder?.weekdays?.fold(0) { mask, day -> mask or (1 shl day) } ?: 0,
+            (copyFrom?.weekdays ?: reminder?.weekdays).orEmpty()
+                .fold(0) { mask, day -> mask or (1 shl day) },
         )
     }
     var monthDay by rememberSaveable(formKey) {
-        mutableStateOf(reminder?.monthDay?.toString().orEmpty())
+        mutableStateOf(
+            copyDefaults?.monthDay ?: reminder?.monthDay?.toString().orEmpty(),
+        )
     }
     var intervalDays by rememberSaveable(formKey) {
-        mutableStateOf(reminder?.intervalDays?.toString().orEmpty())
+        mutableStateOf(
+            copyDefaults?.intervalDays ?: reminder?.intervalDays?.toString().orEmpty(),
+        )
     }
-    var endsOn by rememberSaveable(formKey) { mutableStateOf(reminder?.endsOn.orEmpty()) }
-    var isActive by rememberSaveable(formKey) { mutableStateOf(reminder?.isActive ?: true) }
+    var endsOn by rememberSaveable(formKey) {
+        mutableStateOf(copyDefaults?.endsOn ?: reminder?.endsOn.orEmpty())
+    }
+    var isActive by rememberSaveable(formKey) {
+        mutableStateOf(if (isCopy) true else reminder?.isActive ?: true)
+    }
     var error by remember { mutableStateOf<String?>(null) }
 
     val selectedWeekdays = (0..6).filter { weekdayMask and (1 shl it) != 0 }
 
     FormScaffold(
-        title = if (isCreate) "Новое напоминание" else "Изменить напоминание",
+        title = when {
+            isCopy -> "Копия напоминания"
+            isCreate -> "Новое напоминание"
+            else -> "Изменить напоминание"
+        },
         onBack = onBack,
     ) { padding ->
         Column(

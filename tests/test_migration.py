@@ -186,7 +186,7 @@ async def test_migrate_schema_adds_columns_and_backfills(engine, factory):
             text("SELECT value FROM settings WHERE key=:key"),
             {"key": SCHEMA_VERSION_KEY},
         )
-        assert version.scalar() == "3"
+        assert version.scalar() == "4"
 
 
 OLD_DEVICES_SCHEMA = """
@@ -309,7 +309,7 @@ async def test_migrate_schema_is_idempotent(engine, factory):
             )
         ).scalar()
         assert server_idx_1 == server_idx_2
-        assert version_1 == version_2 == "3"
+        assert version_1 == version_2 == "4"
 
 
 async def test_migrate_schema_fresh_db_is_noop(factory):
@@ -334,7 +334,7 @@ async def test_migrate_schema_fresh_db_is_noop(factory):
                 {"key": SCHEMA_VERSION_KEY},
             )
         ).scalar()
-        assert version == "3"
+        assert version == "4"
         await migrate_schema(session)
     await engine.dispose()
 
@@ -377,6 +377,97 @@ async def test_migrate_schema_preserves_data(engine, factory):
             ("gpu-1", 1000, "2026-09-16", 1),
             ("gpu-2", 2000, "2027-01-01", 1),
         ]
+OLD_REMINDERS_SCHEMA = """
+CREATE TABLE reminders (
+    id INTEGER NOT NULL PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    notes TEXT,
+    start_at DATETIME NOT NULL,
+    next_at DATETIME NOT NULL,
+    recurrence VARCHAR(20) NOT NULL,
+    weekdays VARCHAR(20),
+    month_day INTEGER,
+    interval_days INTEGER,
+    ends_on DATE,
+    is_active BOOLEAN NOT NULL,
+    last_sent_at DATETIME,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL
+);
+"""
+
+
+async def test_migrate_schema_adds_archived_at_and_backfills_finished():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    async with engine.begin() as conn:
+        for statement in OLD_SCHEMA.split(";"):
+            if statement.strip():
+                await conn.execute(text(statement))
+        await conn.execute(text(OLD_REMINDERS_SCHEMA))
+        rows = [
+            (1, "once", 0, "2026-02-01 10:00:00", "2026-02-01 10:00:00"),
+            (2, "daily", 0, "2026-02-01 10:00:00", "2026-02-01 10:00:00"),
+            (3, "daily", 0, "2026-03-01 10:00:00", "2026-02-01 10:00:00"),
+            (4, "once", 0, "2026-03-01 10:00:00", None),
+            (5, "daily", 1, "2026-02-01 10:00:00", "2026-02-01 10:00:00"),
+            (6, "weekly", 0, "2026-01-01 10:00:00", "2026-02-01 10:00:00"),
+        ]
+        for row_id, recurrence, active, next_at, last_sent_at in rows:
+            await conn.execute(
+                text(
+                    "INSERT INTO reminders (id, owner_id, title, start_at, next_at, "
+                    "recurrence, is_active, last_sent_at, created_at, updated_at) "
+                    "VALUES (:id, 1, :title, '2026-01-01 10:00:00', :next_at, "
+                    ":recurrence, :active, :last_sent, '2026-01-01 00:00:00', "
+                    "'2026-01-01 00:00:00')"
+                ),
+                {
+                    "id": row_id,
+                    "title": f"r{row_id}",
+                    "next_at": next_at,
+                    "recurrence": recurrence,
+                    "active": active,
+                    "last_sent": last_sent_at,
+                },
+            )
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        await migrate_schema(session)
+    async with factory() as session:
+        assert "archived_at" in await _columns(session, "reminders")
+        assert "ix_reminders_owner_archived" in await _indexes(session, "reminders")
+        archived = (
+            await session.execute(
+                text("SELECT id, archived_at FROM reminders ORDER BY id")
+            )
+        ).all()
+        assert [tuple(row) for row in archived] == [
+            (1, "2026-02-01 10:00:00"),
+            (2, "2026-02-01 10:00:00"),
+            (3, None),
+            (4, None),
+            (5, None),
+            (6, "2026-02-01 10:00:00"),
+        ]
+        await migrate_schema(session)
+    async with factory() as session:
+        again = (
+            await session.execute(
+                text("SELECT id, archived_at FROM reminders ORDER BY id")
+            )
+        ).all()
+        assert [tuple(row) for row in again] == [
+            (1, "2026-02-01 10:00:00"),
+            (2, "2026-02-01 10:00:00"),
+            (3, None),
+            (4, None),
+            (5, None),
+            (6, "2026-02-01 10:00:00"),
+        ]
+    await engine.dispose()
+
+
 async def test_migrate_schema_maps_legacy_themes(engine, factory):
     async with engine.begin() as conn:
         await conn.execute(

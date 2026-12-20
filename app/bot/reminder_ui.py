@@ -124,8 +124,8 @@ def _next_label(reminder: Reminder, tz_name: str) -> str:
 
 
 def render_reminder_list(reminders: Iterable[Reminder], tz_name: str) -> str:
-    """Render the reminder list grouped into active and stopped items."""
-    items = list(reminders)
+    """Render the non-archived reminder list grouped into active and stopped."""
+    items = [item for item in reminders if item.archived_at is None]
     lines = ["🔔 Напоминания", ""]
     if not items:
         lines.append("Напоминаний нет")

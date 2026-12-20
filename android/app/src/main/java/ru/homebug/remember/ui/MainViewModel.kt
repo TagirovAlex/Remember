@@ -53,6 +53,7 @@ data class AppData(
     val servers: List<Server> = emptyList(),
     val subscriptions: List<Subscription> = emptyList(),
     val reminders: List<Reminder> = emptyList(),
+    val archivedReminders: List<Reminder> = emptyList(),
     val expenses: List<Expense> = emptyList(),
     val payments: List<Payment> = emptyList(),
     val devices: List<Device> = emptyList(),
@@ -63,6 +64,7 @@ data class AppData(
     val serversRefreshing: Boolean = false,
     val subscriptionsRefreshing: Boolean = false,
     val remindersRefreshing: Boolean = false,
+    val archivedRemindersRefreshing: Boolean = false,
     val expensesRefreshing: Boolean = false,
     val paymentsRefreshing: Boolean = false,
     val notificationsRefreshing: Boolean = false,
@@ -335,6 +337,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _data.update { it.copy(reminders = reminders) }
     }
 
+    fun refreshArchivedReminders() = refreshPart(
+        start = { it.copy(archivedRemindersRefreshing = true) },
+        finish = { it.copy(archivedRemindersRefreshing = false) },
+    ) {
+        val archived = repository.archivedReminders()
+        _data.update { it.copy(archivedReminders = archived) }
+    }
+
     fun refreshExpenses() = refreshPart(
         start = { it.copy(expensesRefreshing = true) },
         finish = { it.copy(expensesRefreshing = false) },
@@ -545,6 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val servers = async { repository.servers() }
                 val subscriptions = async { repository.subscriptions() }
                 val reminders = async { repository.reminders() }
+                val archivedReminders = async { repository.archivedReminders() }
                 val expenses = async { repository.expenses() }
                 val payments = async { repository.payments() }
                 val devices = async { repository.devices() }
@@ -555,6 +566,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     servers = servers.await(),
                     subscriptions = subscriptions.await(),
                     reminders = reminders.await(),
+                    archivedReminders = archivedReminders.await(),
                     expenses = expenses.await(),
                     payments = payments.await(),
                     devices = devices.await(),

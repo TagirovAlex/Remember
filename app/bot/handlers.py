@@ -332,7 +332,10 @@ async def _reminder_list_data(
         (
             await session.scalars(
                 select(Reminder)
-                .where(Reminder.owner_id == owner_id)
+                .where(
+                    Reminder.owner_id == owner_id,
+                    Reminder.archived_at.is_(None),
+                )
                 .order_by(Reminder.is_active.desc(), Reminder.next_at)
                 .limit(10)
             )
@@ -1089,10 +1092,12 @@ async def _edit_message(
 async def _owned_reminder(
     session: AsyncSession, owner_id: int, reminder_id: int
 ) -> Reminder | None:
-    """Return a reminder only when it belongs to the owner."""
+    """Return an owner's active or paused (non-archived) reminder."""
     return await session.scalar(
         select(Reminder).where(
-            Reminder.id == reminder_id, Reminder.owner_id == owner_id
+            Reminder.id == reminder_id,
+            Reminder.owner_id == owner_id,
+            Reminder.archived_at.is_(None),
         )
     )
 
@@ -1154,7 +1159,7 @@ async def on_reminder_action(
                     reminder, tz_name, datetime.now(UTC)
                 )
                 if following is None:
-                    reminder.is_active = False
+                    reminders.archive_reminder(reminder, datetime.now(UTC))
                     no_future = True
                 else:
                     reminder.next_at = following

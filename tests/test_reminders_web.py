@@ -457,6 +457,193 @@ async def test_isolation_hides_and_blocks_foreign_reminder(client, session_facto
         assert alice.id != admin.id
 
 
+async def _add_archived(
+    session_factory,
+    owner_id: int,
+    title: str = "Архивное",
+    **overrides,
+) -> int:
+    now = datetime.now(UTC)
+    payload = {
+        "owner_id": owner_id,
+        "title": title,
+        "notes": "Архивные заметки",
+        "start_at": now - timedelta(days=10),
+        "next_at": now - timedelta(days=10),
+        "recurrence": "once",
+        "is_active": False,
+        "archived_at": now,
+    }
+    payload.update(overrides)
+    async with session_factory() as session:
+        reminder = Reminder(**payload)
+        session.add(reminder)
+        await session.commit()
+        return reminder.id
+
+
+async def test_reminders_list_hides_archived_and_links_archive(
+    client, session_factory
+):
+    await _login(client)
+    await client.post("/reminders", data=_once_form("Активное"))
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+    archived_id = await _add_archived(
+        session_factory, admin.id, "Архивное-секрет"
+    )
+
+    page = await client.get("/reminders")
+    assert page.status_code == 200
+    assert "Активное" in page.text
+    assert "Архивное-секрет" not in page.text
+    assert 'href="/reminders/archive"' in page.text
+    assert "Архив (1)" in page.text
+
+    archive = await client.get("/reminders/archive")
+    assert archive.status_code == 200
+    assert "Архив напоминаний" in archive.text
+    assert "Архивное-секрет" in archive.text
+    assert "Архивные заметки" in archive.text
+    assert f'href="/reminders/{archived_id}/copy"' in archive.text
+    assert 'name="next" value="archive"' in archive.text
+    assert "нельзя отменить" in archive.text
+
+
+async def test_archive_delete_redirects_to_archive(client, session_factory):
+    await _login(client)
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+    archived_id = await _add_archived(session_factory, admin.id, "Удалить из архива")
+
+    response = await client.post(
+        f"/reminders/{archived_id}/delete", data={"next": "archive"}
+    )
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/reminders/archive?msg=")
+    async with session_factory() as session:
+        assert await session.get(Reminder, archived_id) is None
+
+    empty = await client.get("/reminders/archive")
+    assert "В архиве пока нет напоминаний" in empty.text
+
+
+async def test_copy_reminder_form_prefills_and_creates_copy(
+    client, session_factory, monkeypatch
+):
+    monkeypatch.setattr(settings, "tz", "UTC")
+    _freeze_web_now(monkeypatch, datetime(2026, 5, 10, 10, 0, tzinfo=UTC))
+    await _login(client)
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+    reminder_id = await _add_archived(
+        session_factory,
+        admin.id,
+        "Копировать меня",
+        notes="заметки копии",
+        start_at=datetime(2026, 1, 5, 9, 0, tzinfo=UTC),
+        next_at=datetime(2026, 1, 5, 9, 0, tzinfo=UTC),
+        recurrence="weekly",
+        weekdays="0,2,4",
+        ends_on=date(2026, 6, 1),
+        archived_at=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
+    )
+
+    form_page = await client.get(f"/reminders/{reminder_id}/copy")
+    assert form_page.status_code == 200
+    assert "Копия напоминания — Копировать меня" in form_page.text
+    assert 'action="/reminders"' in form_page.text
+    assert 'name="title" value="Копировать меня"' in form_page.text
+    assert "заметки копии" in form_page.text
+    assert 'name="start_date" value="2026-05-11"' in form_page.text
+    assert 'name="start_time" value="09:00"' in form_page.text
+    assert 'value="weekly" selected' in form_page.text
+    assert 'value="0"' in form_page.text and "checked" in form_page.text
+    assert 'name="ends_on" value="2026-06-01"' in form_page.text
+    assert 'name="is_active" checked' in form_page.text
+
+    response = await client.post(
+        "/reminders",
+        data={
+            "title": "Копия",
+            "notes": "заметки копии",
+            "start_date": "2026-05-11",
+            "start_time": "09:00",
+            "recurrence": "weekly",
+            "weekdays": ["0", "2", "4"],
+            "ends_on": "2026-06-01",
+            "is_active": "on",
+        },
+    )
+    assert response.status_code == 303
+    async with session_factory() as session:
+        original = await session.get(Reminder, reminder_id)
+        assert original is not None
+        assert original.archived_at is not None
+        assert original.title == "Копировать меня"
+        copy = await session.scalar(
+            select(Reminder).where(Reminder.title == "Копия")
+        )
+        assert copy is not None
+        assert copy.id != reminder_id
+        assert copy.archived_at is None
+        assert copy.is_active is True
+        assert copy.notes == "заметки копии"
+        assert copy.weekdays == "0,2,4"
+        assert reminders.ensure_utc(copy.next_at) > datetime(2026, 5, 10, tzinfo=UTC)
+
+
+async def test_archived_reminder_cannot_be_edited_or_toggled(
+    client, session_factory
+):
+    await _login(client)
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+    archived_at = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+    reminder_id = await _add_archived(
+        session_factory,
+        admin.id,
+        "Нельзя менять",
+        archived_at=archived_at,
+    )
+
+    edit = await client.get(f"/reminders/{reminder_id}/edit")
+    assert edit.status_code == 303
+    assert edit.headers["location"].startswith("/reminders/archive?error=")
+
+    updated = await client.post(
+        f"/reminders/{reminder_id}", data=_once_form("Попытка изменить")
+    )
+    assert updated.status_code == 303
+    assert updated.headers["location"].startswith("/reminders/archive?error=")
+
+    toggled = await client.post(f"/reminders/{reminder_id}/toggle")
+    assert toggled.status_code == 303
+    assert toggled.headers["location"].startswith("/reminders/archive?error=")
+
+    async with session_factory() as session:
+        stored = await session.get(Reminder, reminder_id)
+        assert stored.title == "Нельзя менять"
+        assert stored.is_active is False
+        assert stored.archived_at is not None
+
+
+async def test_foreign_archive_and_copy_are_hidden(client, session_factory):
+    await _add_user(session_factory, "alice", "alice-pass")
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+    reminder_id = await _add_archived(session_factory, admin.id, "admin-archive")
+
+    await _login_as(client, "alice", "alice-pass")
+    archive = await client.get("/reminders/archive")
+    assert archive.status_code == 200
+    assert "admin-archive" not in archive.text
+    assert (await client.get(f"/reminders/{reminder_id}/copy")).status_code == 404
+    assert (
+        await client.post(f"/reminders/{reminder_id}/delete")
+    ).status_code == 404
+
+
 async def test_dashboard_shows_reminder_and_week_load(client, session_factory):
     await _login(client)
     await client.post("/reminders", data=_once_form("Дашборд-напоминание"))

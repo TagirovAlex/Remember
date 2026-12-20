@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% import "helpers_macros.html" as helpers %}
+{% block title %}Архив напоминаний — Remember{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="page-head-main">
+    <p class="page-kicker">Учёт</p>
+    <h1>Архив напоминаний</h1>
+    <p class="page-meta">В архиве {{ archived_count }}</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn--secondary" href="/reminders">{{ helpers.icon('arrow-left', 16) }}К списку</a>
+  </div>
+</div>
+{{ helpers.flashes(request) }}
+
+{% if rows %}
+<section class="panel" aria-labelledby="archive-reminders-title">
+  <div class="panel-head">
+    <h2 class="panel-title" id="archive-reminders-title">Отработанные</h2>
+    <span class="panel-meta">{{ helpers.plural(rows|length, 'напоминание', 'напоминания', 'напоминаний') }}</span>
+  </div>
+  <ul class="reminder-list">
+    {% for row in rows %}
+    <li class="reminder-row is-paused">
+      <span class="reminder-when">
+        <span class="reminder-time">Архив</span>
+        <span class="reminder-date">{{ row.archived_at }}</span>
+      </span>
+      <span class="timeline-axis" aria-hidden="true"><span class="timeline-dot"></span></span>
+      <div class="reminder-body">
+        <div class="reminder-title">
+          <h3>{{ row.title }}</h3>
+          <span class="badge">В архиве</span>
+        </div>
+        <span class="reminder-meta">{{ row.schedule }} · Старт: {{ row.start_at }}{% if row.notes %} · {{ row.notes }}{% endif %}</span>
+      </div>
+      <div class="reminder-actions">
+        <a class="btn btn--secondary btn--sm" href="/reminders/{{ row.id }}/copy">Копия</a>
+        <form class="inline-form" method="post" action="/reminders/{{ row.id }}/delete"
+              data-confirm="Удалить напоминание «{{ row.title }}» из архива? Это действие нельзя отменить — восстановить запись будет невозможно."
+              data-confirm-title="Удалить из архива?"
+              data-confirm-ok="Удалить">
+          <input type="hidden" name="next" value="archive">
+          <button class="btn btn--danger btn--sm" type="submit">Удалить</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<div class="empty">
+  {{ helpers.icon('database', 18) }}
+  <p class="empty-title">В архиве пока нет напоминаний</p>
+  <p class="empty-text">Сюда попадают отработанные напоминания: их можно посмотреть, скопировать или удалить</p>
+  <a class="btn btn--secondary btn--sm" href="/reminders">К списку</a>
+</div>
+{% endif %}
+{% endblock %}

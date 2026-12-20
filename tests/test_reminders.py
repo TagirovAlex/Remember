@@ -316,3 +316,149 @@ def test_reminder_base_ends_on_before_start():
 def test_reminder_base_rejects_bad_time():
     with pytest.raises(ValidationError):
         _valid(start_time="25:00")
+
+
+def _reminder_obj(**overrides):
+    from app.models import Reminder
+
+    payload = {
+        "owner_id": 1,
+        "title": "Оплатить сервер",
+        "notes": "карта",
+        "start_at": datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+        "next_at": datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+        "recurrence": "once",
+        "is_active": False,
+        "archived_at": datetime(2026, 1, 1, tzinfo=UTC),
+    }
+    payload.update(overrides)
+    return Reminder(**payload)
+
+
+NOW = datetime(2026, 5, 10, 10, 0, tzinfo=UTC)  # Sunday
+
+
+def test_copy_defaults_once_moves_to_nearest_future():
+    future_time = _reminder_obj(start_at=datetime(2020, 1, 1, 12, 0, tzinfo=UTC))
+    defaults = reminders.copy_defaults(future_time, "UTC", NOW)
+    assert defaults["title"] == "Оплатить сервер"
+    assert defaults["notes"] == "карта"
+    assert defaults["start_date"] == "2026-05-10"
+    assert defaults["start_time"] == "12:00"
+    assert defaults["recurrence"] == "once"
+    assert defaults["is_active"] is True
+
+
+def test_copy_defaults_once_time_passed_moves_to_tomorrow():
+    reminder = _reminder_obj(start_at=datetime(2020, 1, 1, 9, 0, tzinfo=UTC))
+    defaults = reminders.copy_defaults(reminder, "UTC", NOW)
+    assert defaults["start_time"] == "09:00"
+    assert defaults["start_date"] == "2026-05-11"
+
+
+def test_copy_defaults_daily_and_interval_keep_schedule():
+    daily = _reminder_obj(
+        recurrence="daily",
+        start_at=datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+    )
+    assert reminders.copy_defaults(daily, "UTC", NOW)["start_date"] == "2026-05-10"
+
+    interval = _reminder_obj(
+        recurrence="interval",
+        interval_days=3,
+        start_at=datetime(2020, 1, 1, 9, 0, tzinfo=UTC),
+    )
+    defaults = reminders.copy_defaults(interval, "UTC", NOW)
+    assert defaults["recurrence"] == "interval"
+    assert defaults["interval_days"] == "3"
+    assert defaults["start_date"] == "2026-05-11"
+    assert defaults["start_time"] == "09:00"
+
+
+def test_copy_defaults_weekly_picks_nearest_selected_day():
+    reminder = _reminder_obj(
+        recurrence="weekly",
+        weekdays="0,2,4",
+        start_at=datetime(2020, 1, 1, 9, 0, tzinfo=UTC),
+    )
+    defaults = reminders.copy_defaults(reminder, "UTC", NOW)
+    assert defaults["weekdays"] == [0, 2, 4]
+    assert defaults["start_date"] == "2026-05-11"  # Monday
+
+    sunday = _reminder_obj(
+        recurrence="weekly",
+        weekdays="6",
+        start_at=datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+    )
+    # Sunday 12:00 is still ahead of Sunday 10:00.
+    assert reminders.copy_defaults(sunday, "UTC", NOW)["start_date"] == "2026-05-10"
+
+    sunday_past = _reminder_obj(
+        recurrence="weekly",
+        weekdays="6",
+        start_at=datetime(2020, 1, 1, 9, 0, tzinfo=UTC),
+    )
+    assert (
+        reminders.copy_defaults(sunday_past, "UTC", NOW)["start_date"]
+        == "2026-05-17"
+    )
+
+
+def test_copy_defaults_monthly_clamps_day_and_rolls_month():
+    reminder = _reminder_obj(
+        recurrence="monthly",
+        month_day=31,
+        start_at=datetime(2020, 1, 31, 12, 0, tzinfo=UTC),
+    )
+    defaults = reminders.copy_defaults(reminder, "UTC", NOW)
+    assert defaults["month_day"] == "31"
+    assert defaults["start_date"] == "2026-05-31"
+
+    late = datetime(2026, 5, 31, 13, 0, tzinfo=UTC)
+    assert reminders.copy_defaults(reminder, "UTC", late)["start_date"] == "2026-06-30"
+
+
+def test_copy_defaults_yearly_keeps_month_day_and_leap_day():
+    yearly = _reminder_obj(
+        recurrence="yearly",
+        start_at=datetime(2020, 3, 1, 12, 0, tzinfo=UTC),
+    )
+    assert reminders.copy_defaults(yearly, "UTC", NOW)["start_date"] == "2027-03-01"
+
+    leap = _reminder_obj(
+        recurrence="yearly",
+        start_at=datetime(2024, 2, 29, 12, 0, tzinfo=UTC),
+    )
+    assert reminders.copy_defaults(leap, "UTC", NOW)["start_date"] == "2028-02-29"
+
+
+def test_copy_defaults_ends_on_future_kept_and_past_cleared():
+    future_end = _reminder_obj(
+        recurrence="daily",
+        start_at=datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+        ends_on=date(2026, 5, 20),
+    )
+    assert reminders.copy_defaults(future_end, "UTC", NOW)["ends_on"] == "2026-05-20"
+
+    past_end = _reminder_obj(
+        recurrence="daily",
+        start_at=datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+        ends_on=date(2026, 5, 1),
+    )
+    assert reminders.copy_defaults(past_end, "UTC", NOW)["ends_on"] == ""
+
+    before_start = _reminder_obj(
+        recurrence="weekly",
+        weekdays="0",
+        start_at=datetime(2020, 1, 1, 12, 0, tzinfo=UTC),
+        ends_on=date(2026, 5, 10),
+    )
+    # Next Monday is 2026-05-11, after ends_on -> no future firings.
+    assert reminders.copy_defaults(before_start, "UTC", NOW)["ends_on"] == ""
+
+
+def test_copy_defaults_uses_configured_timezone():
+    reminder = _reminder_obj(start_at=datetime(2026, 5, 9, 20, 30, tzinfo=UTC))
+    defaults = reminders.copy_defaults(reminder, "Europe/Moscow", NOW)
+    assert defaults["start_time"] == "23:30"
+    assert defaults["start_date"] == "2026-05-10"

@@ -123,6 +123,9 @@ class ApiClient(private val baseUrl: String) {
     suspend fun reminders(token: String): List<Reminder> =
         items("reminders", token, Reminder.serializer())
 
+    suspend fun archivedReminders(token: String): List<Reminder> =
+        items("reminders/archive", token, Reminder.serializer())
+
     suspend fun createReminder(token: String, payload: ReminderPatch): Reminder =
         call(
             "POST",

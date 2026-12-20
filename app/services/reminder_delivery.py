@@ -278,7 +278,7 @@ async def deliver_due(
                 continue
             reminder.last_sent_at = now
             if reminder.recurrence == "once":
-                reminder.is_active = False
+                reminders.archive_reminder(reminder, now)
                 continue
             following = reminders.next_after_send(
                 reminder.next_at,
@@ -292,7 +292,7 @@ async def deliver_due(
                 anchor_date=reminders.to_local(reminder.start_at, tz_name).date(),
             )
             if following is None:
-                reminder.is_active = False
+                reminders.archive_reminder(reminder, now)
             else:
                 reminder.next_at = following
         await session.commit()

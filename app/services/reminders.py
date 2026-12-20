@@ -50,6 +50,12 @@ def ensure_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+def archive_reminder(reminder: Reminder, now: datetime) -> None:
+    """Archive a finished reminder: deactivate it and stamp ``archived_at``."""
+    reminder.is_active = False
+    reminder.archived_at = ensure_utc(now)
+
+
 def get_zone(name: str | None) -> ZoneInfo:
     """Return a ZoneInfo for ``name``, falling back to UTC when unknown."""
     if name:
@@ -312,7 +318,7 @@ def apply_reminder_update(
         reminder.next_at = next_at
     elif data.is_active and not was_active:
         if next_at is None:
-            reminder.is_active = False
+            archive_reminder(reminder, now_utc)
             return "finished"
         if reminder.next_at is None or ensure_utc(reminder.next_at) <= now_utc:
             reminder.next_at = next_at
@@ -343,7 +349,7 @@ def toggle_reminder(
             anchor_date=local_start.date(),
         )
         if next_at is None:
-            reminder.is_active = False
+            archive_reminder(reminder, now_utc)
             return "finished"
         reminder.next_at = next_at.astimezone(UTC)
     return "enabled"
@@ -444,12 +450,13 @@ def format_local(value: datetime, tz_name: str) -> str:
 async def upcoming(
     session: AsyncSession, owner_id: int, now: datetime, limit: int = 5
 ) -> list[Reminder]:
-    """Return the owner's active reminders with the nearest future firing."""
+    """Return the owner's active non-archived reminders with nearest firing."""
     statement = (
         select(Reminder)
         .where(
             Reminder.owner_id == owner_id,
             Reminder.is_active.is_(True),
+            Reminder.archived_at.is_(None),
             Reminder.next_at >= now,
         )
         .order_by(Reminder.next_at)
@@ -461,14 +468,111 @@ async def upcoming(
 async def due(
     session: AsyncSession, now: datetime, limit: int = 50
 ) -> list[Reminder]:
-    """Return active reminders whose next firing is due, nearest first."""
+    """Return active non-archived reminders whose next firing is due."""
     statement = (
         select(Reminder)
         .where(
             Reminder.is_active.is_(True),
+            Reminder.archived_at.is_(None),
             Reminder.next_at <= now,
         )
         .order_by(Reminder.next_at)
         .limit(limit)
     )
     return list((await session.scalars(statement)).all())
+
+
+def copy_defaults(reminder: Reminder, tz_name: str, now_utc: datetime) -> dict:
+    """Build prefilled reminder form values for a copy with a future start.
+
+    Copies the title, notes, time of day and recurrence schedule; the start
+    date moves to the nearest allowed future occurrence. A past ``ends_on`` or
+    one that would leave no future firing is cleared. The database is not
+    touched.
+    """
+    zone = get_zone(tz_name)
+    now = ensure_utc(now_utc)
+    local_now = now.astimezone(zone)
+    today = local_now.date()
+    original_local = to_local(reminder.start_at, tz_name)
+    local_time = time(original_local.hour, original_local.minute)
+    recurrence = reminder.recurrence
+    weekdays = parse_weekdays(reminder.weekdays)
+    month_day = reminder.month_day
+    interval_days = reminder.interval_days
+    original_date = original_local.date()
+
+    def is_future(day: date) -> bool:
+        return datetime.combine(day, local_time, tzinfo=zone) > local_now
+
+    candidate = today
+    if recurrence == "weekly":
+        selected = set(weekdays)
+        if selected:
+            for offset in range(8):
+                candidate = today + timedelta(days=offset)
+                if candidate.weekday() in selected and is_future(candidate):
+                    break
+            else:
+                candidate = today + timedelta(days=1)
+        else:
+            candidate = today if is_future(today) else today + timedelta(days=1)
+    elif recurrence == "monthly":
+        day_of_month = month_day if month_day is not None else original_date.day
+        year, month = today.year, today.month
+        for _ in range(14):
+            last_day = calendar.monthrange(year, month)[1]
+            candidate = date(year, month, min(day_of_month, last_day))
+            if is_future(candidate):
+                break
+            total = year * 12 + (month - 1) + 1
+            year, month = divmod(total, 12)
+            month += 1
+    elif recurrence == "yearly":
+        year = today.year
+        for _ in range(10):
+            month = original_date.month
+            day = original_date.day
+            if day <= calendar.monthrange(year, month)[1]:
+                candidate = date(year, month, day)
+                if is_future(candidate):
+                    break
+            year += 1
+    else:
+        candidate = today if is_future(today) else today + timedelta(days=1)
+    start_date = candidate
+
+    ends_on = ""
+    if recurrence != "once" and reminder.ends_on is not None:
+        if reminder.ends_on >= start_date and reminder.ends_on >= today:
+            try:
+                has_future = (
+                    initial_next(
+                        datetime.combine(start_date, local_time, tzinfo=zone),
+                        recurrence,
+                        now=local_now,
+                        weekdays=weekdays,
+                        month_day=month_day,
+                        interval_days=interval_days,
+                        ends_on=reminder.ends_on,
+                        anchor_date=start_date,
+                    )
+                    is not None
+                )
+            except ValueError:
+                has_future = False
+            if has_future:
+                ends_on = reminder.ends_on.isoformat()
+
+    return {
+        "title": reminder.title,
+        "notes": reminder.notes or "",
+        "start_date": start_date.isoformat(),
+        "start_time": local_time.strftime("%H:%M"),
+        "recurrence": recurrence,
+        "weekdays": weekdays,
+        "month_day": str(month_day) if month_day is not None else "",
+        "interval_days": str(interval_days) if interval_days is not None else "",
+        "ends_on": ends_on,
+        "is_active": True,
+    }

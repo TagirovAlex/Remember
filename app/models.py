@@ -182,6 +182,7 @@ class Reminder(Base):
     __tablename__ = "reminders"
     __table_args__ = (
         Index("ix_reminders_owner_next", "owner_id", "next_at"),
+        Index("ix_reminders_owner_archived", "owner_id", "archived_at"),
         Index("ix_reminders_next_at", "next_at"),
     )
 
@@ -200,6 +201,9 @@ class Reminder(Base):
     ends_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

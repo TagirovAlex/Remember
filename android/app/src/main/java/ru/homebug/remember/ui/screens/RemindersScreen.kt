@@ -19,6 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -61,6 +64,7 @@ fun RemindersScreen(
     onEdit: (Int) -> Unit,
     onAdd: () -> Unit,
     onDelete: (Int) -> Unit,
+    onOpenArchive: () -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<Reminder?>(null) }
 
@@ -71,6 +75,28 @@ fun RemindersScreen(
             subtitle = "Всего: ${data.reminders.size}",
             loading = data.loading || refreshing,
             onRefresh = onRefresh,
+            actions = {
+                BadgedBox(
+                    badge = {
+                        if (data.archivedReminders.isNotEmpty()) {
+                            Badge(
+                                containerColor = Brass,
+                                contentColor = Graphite,
+                            ) {
+                                Text(data.archivedReminders.size.toString())
+                            }
+                        }
+                    },
+                ) {
+                    IconButton(onClick = onOpenArchive) {
+                        Icon(
+                            imageVector = Icons.Outlined.Inventory2,
+                            contentDescription = "Архив напоминаний",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
         )
 
         PullToRefreshBox(

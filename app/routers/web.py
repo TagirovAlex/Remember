@@ -241,6 +241,28 @@ def _reminder_row(reminder: Reminder, tz_name: str) -> dict:
     }
 
 
+def _archive_row(reminder: Reminder, tz_name: str) -> dict:
+    start_date = reminders.to_local(reminder.start_at, tz_name).date()
+    return {
+        "id": reminder.id,
+        "title": reminder.title,
+        "notes": reminder.notes or "",
+        "schedule": reminders.schedule_label(
+            reminder.recurrence,
+            weekdays=reminders.parse_weekdays(reminder.weekdays),
+            month_day=reminder.month_day,
+            interval_days=reminder.interval_days,
+            start_date=start_date,
+        ),
+        "start_at": reminders.format_local(reminder.start_at, tz_name),
+        "archived_at": (
+            reminders.format_local(reminder.archived_at, tz_name)
+            if reminder.archived_at is not None
+            else "—"
+        ),
+    }
+
+
 def _parse_reminder(
     form,
     tz_name: str,
@@ -1249,13 +1271,28 @@ def _reminder_defaults(start_date: date, start_time: str) -> dict:
 @router.get("/reminders", dependencies=[Depends(get_current_user)])
 async def list_reminders(request: Request, session: SessionDep):
     tz_name = await settings_svc.tz(session)
+    owner_id = request.state.user.id
     rows = (
         await session.scalars(
             select(Reminder)
-            .where(Reminder.owner_id == request.state.user.id)
+            .where(
+                Reminder.owner_id == owner_id,
+                Reminder.archived_at.is_(None),
+            )
             .order_by(Reminder.is_active.desc(), Reminder.next_at)
         )
     ).all()
+    archived_count = (
+        await session.scalar(
+            select(func.count())
+            .select_from(Reminder)
+            .where(
+                Reminder.owner_id == owner_id,
+                Reminder.archived_at.is_not(None),
+            )
+        )
+        or 0
+    )
     return templates.TemplateResponse(
         request,
         "reminders.html",
@@ -1263,6 +1300,30 @@ async def list_reminders(request: Request, session: SessionDep):
             "rows": [_reminder_row(reminder, tz_name) for reminder in rows],
             "active_count": sum(1 for reminder in rows if reminder.is_active),
             "paused_count": sum(1 for reminder in rows if not reminder.is_active),
+            "archived_count": archived_count,
+        },
+    )
+
+
+@router.get("/reminders/archive", dependencies=[Depends(get_current_user)])
+async def archived_reminders(request: Request, session: SessionDep):
+    tz_name = await settings_svc.tz(session)
+    rows = (
+        await session.scalars(
+            select(Reminder)
+            .where(
+                Reminder.owner_id == request.state.user.id,
+                Reminder.archived_at.is_not(None),
+            )
+            .order_by(Reminder.archived_at.desc(), Reminder.id.desc())
+        )
+    ).all()
+    return templates.TemplateResponse(
+        request,
+        "reminders_archive.html",
+        {
+            "rows": [_archive_row(reminder, tz_name) for reminder in rows],
+            "archived_count": len(rows),
         },
     )
 
@@ -1297,6 +1358,11 @@ async def edit_reminder(request: Request, reminder_id: int, session: SessionDep)
     )
     if reminder is None:
         raise HTTPException(status_code=404)
+    if reminder.archived_at is not None:
+        return RedirectResponse(
+            f"/reminders/archive?error={quote('Напоминание в архиве')}",
+            status_code=303,
+        )
     tz_name = await settings_svc.tz(session)
     local_start = reminders.to_local(reminder.start_at, tz_name)
     values = {
@@ -1321,6 +1387,32 @@ async def edit_reminder(request: Request, reminder_id: int, session: SessionDep)
             "title": f"Напоминание — {reminder.title}",
             "action": f"/reminders/{reminder_id}",
             "reminder": values,
+            "recurrence_labels": reminders.RECURRENCE_LABELS,
+            "weekday_labels": reminders.WEEKDAY_LABELS,
+        },
+    )
+
+
+@router.get(
+    "/reminders/{reminder_id}/copy", dependencies=[Depends(get_current_user)]
+)
+async def copy_reminder(request: Request, reminder_id: int, session: SessionDep):
+    reminder = await session.scalar(
+        select(Reminder).where(
+            Reminder.id == reminder_id, Reminder.owner_id == request.state.user.id
+        )
+    )
+    if reminder is None:
+        raise HTTPException(status_code=404)
+    tz_name = await settings_svc.tz(session)
+    defaults = reminders.copy_defaults(reminder, tz_name, datetime.now(UTC))
+    return templates.TemplateResponse(
+        request,
+        "reminder_form.html",
+        {
+            "title": f"Копия напоминания — {reminder.title}",
+            "action": "/reminders",
+            "reminder": defaults,
             "recurrence_labels": reminders.RECURRENCE_LABELS,
             "weekday_labels": reminders.WEEKDAY_LABELS,
         },
@@ -1360,6 +1452,11 @@ async def update_reminder(request: Request, reminder_id: int, session: SessionDe
     )
     if reminder is None:
         raise HTTPException(status_code=404)
+    if reminder.archived_at is not None:
+        return RedirectResponse(
+            f"/reminders/archive?error={quote('Напоминание в архиве')}",
+            status_code=303,
+        )
     form = await request.form()
     tz_name = await settings_svc.tz(session)
     now = datetime.now(UTC)
@@ -1406,10 +1503,13 @@ async def delete_reminder(request: Request, reminder_id: int, session: SessionDe
     )
     if reminder is None:
         raise HTTPException(status_code=404)
+    form = await request.form()
+    from_archive = form.get("next") == "archive"
     await session.delete(reminder)
     await session.commit()
+    target = "/reminders/archive" if from_archive else "/reminders"
     return RedirectResponse(
-        f"/reminders?msg={quote('Напоминание удалено')}", status_code=303
+        f"{target}?msg={quote('Напоминание удалено')}", status_code=303
     )
 
 
@@ -1424,6 +1524,11 @@ async def toggle_reminder(request: Request, reminder_id: int, session: SessionDe
     )
     if reminder is None:
         raise HTTPException(status_code=404)
+    if reminder.archived_at is not None:
+        return RedirectResponse(
+            f"/reminders/archive?error={quote('Напоминание в архиве')}",
+            status_code=303,
+        )
     tz_name = await settings_svc.tz(session)
     outcome = reminders.toggle_reminder(reminder, tz_name, datetime.now(UTC))
     await session.commit()

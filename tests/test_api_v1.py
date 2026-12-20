@@ -679,6 +679,152 @@ async def test_reminder_crud_and_toggle(client):
     ).status_code == 200
 
 
+async def test_archived_reminders_listing_and_guards(client, session_factory):
+    headers = _auth(await _token(client))
+    alice_id = await _add_user(session_factory, "alice", "alice-pass")
+    now = datetime.now(UTC)
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+        active = Reminder(
+            owner_id=admin.id,
+            title="Активное",
+            notes="заметка",
+            start_at=now + timedelta(days=1),
+            next_at=now + timedelta(days=1),
+            recurrence="weekly",
+            weekdays="0,2,4",
+        )
+        older = Reminder(
+            owner_id=admin.id,
+            title="Старое архивное",
+            notes="старые заметки",
+            start_at=now - timedelta(days=10),
+            next_at=now - timedelta(days=10),
+            recurrence="monthly",
+            month_day=15,
+            is_active=False,
+            archived_at=now - timedelta(days=2),
+        )
+        newer = Reminder(
+            owner_id=admin.id,
+            title="Новое архивное",
+            notes="новые заметки",
+            start_at=now - timedelta(days=3),
+            next_at=now - timedelta(days=3),
+            recurrence="interval",
+            interval_days=5,
+            is_active=False,
+            archived_at=now - timedelta(days=1),
+        )
+        foreign = Reminder(
+            owner_id=alice_id,
+            title="Чужое архивное",
+            start_at=now - timedelta(days=3),
+            next_at=now - timedelta(days=3),
+            recurrence="once",
+            is_active=False,
+            archived_at=now,
+        )
+        session.add_all([active, older, newer, foreign])
+        await session.commit()
+        active_id, older_id, newer_id, foreign_id = (
+            active.id,
+            older.id,
+            newer.id,
+            foreign.id,
+        )
+
+    listing = await client.get("/api/v1/reminders", headers=headers)
+    assert listing.status_code == 200
+    listed = listing.json()["items"]
+    listed_ids = [item["id"] for item in listed]
+    assert active_id in listed_ids
+    assert older_id not in listed_ids
+    assert newer_id not in listed_ids
+    active_item = next(item for item in listed if item["id"] == active_id)
+    assert active_item["weekdays"] == [0, 2, 4]
+    assert active_item["archived_at"] is None
+
+    archive = await client.get("/api/v1/reminders/archive", headers=headers)
+    assert archive.status_code == 200
+    payload = archive.json()
+    assert payload["total"] == 2
+    assert [item["id"] for item in payload["items"]] == [newer_id, older_id]
+    newest = payload["items"][0]
+    assert newest["archived_at"] is not None
+    assert newest["archived_at"].endswith("Z")
+    assert newest["notes"] == "новые заметки"
+    assert newest["recurrence"] == "interval"
+    assert newest["interval_days"] == 5
+    assert payload["items"][1]["weekdays"] == []
+    assert payload["items"][1]["month_day"] == 15
+
+    detail = await client.get(f"/api/v1/reminders/{newer_id}", headers=headers)
+    assert detail.status_code == 200
+    assert detail.json()["archived_at"] is not None
+
+    patched = await client.patch(
+        f"/api/v1/reminders/{newer_id}",
+        json={"title": "Нельзя"},
+        headers=headers,
+    )
+    assert patched.status_code == 409
+    assert patched.json()["detail"] == "Напоминание в архиве"
+
+    toggled = await client.post(
+        f"/api/v1/reminders/{newer_id}/toggle", headers=headers
+    )
+    assert toggled.status_code == 409
+    assert toggled.json()["detail"] == "Напоминание в архиве"
+
+    assert (
+        await client.delete(f"/api/v1/reminders/{foreign_id}", headers=headers)
+    ).status_code == 404
+    assert (
+        await client.patch(
+            f"/api/v1/reminders/{foreign_id}", json={"title": "x"}, headers=headers
+        )
+    ).status_code == 404
+
+    deleted = await client.delete(f"/api/v1/reminders/{newer_id}", headers=headers)
+    assert deleted.status_code == 200
+    assert (
+        await client.get(f"/api/v1/reminders/{newer_id}", headers=headers)
+    ).status_code == 404
+    remaining = await client.get("/api/v1/reminders/archive", headers=headers)
+    assert [item["id"] for item in remaining.json()["items"]] == [older_id]
+
+
+async def test_toggle_exhausted_once_archives(client, session_factory):
+    headers = _auth(await _token(client))
+    now = datetime.now(UTC)
+    async with session_factory() as session:
+        admin = await session.scalar(select(User).where(User.username == "admin"))
+        reminder = Reminder(
+            owner_id=admin.id,
+            title="Завершённое",
+            start_at=now - timedelta(days=1),
+            next_at=now - timedelta(days=1),
+            recurrence="once",
+            is_active=False,
+        )
+        session.add(reminder)
+        await session.commit()
+        reminder_id = reminder.id
+
+    toggled = await client.post(
+        f"/api/v1/reminders/{reminder_id}/toggle", headers=headers
+    )
+    assert toggled.status_code == 200
+    assert toggled.json()["is_active"] is False
+    assert toggled.json()["archived_at"] is not None
+
+    again = await client.post(
+        f"/api/v1/reminders/{reminder_id}/toggle", headers=headers
+    )
+    assert again.status_code == 409
+
+
 async def test_payment_is_idempotent_same_day(client):
     headers = _auth(await _token(client))
     created = await client.post(

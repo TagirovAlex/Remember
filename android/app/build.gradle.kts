@@ -39,8 +39,8 @@ android {
         applicationId = "ru.homebug.remember"
         minSdk = 31
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.3.4"
+        versionCode = 8
+        versionName = "0.3.5"
 
         buildConfigField("String", "API_BASE_URL", "\"https://rem.homebug.ru/api/v1/\"")
         buildConfigField("String", "WEB_BASE_URL", "\"https://rem.homebug.ru\"")

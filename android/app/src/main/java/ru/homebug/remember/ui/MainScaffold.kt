@@ -34,6 +34,7 @@ import ru.homebug.remember.ui.screens.ExpensesScreen
 import ru.homebug.remember.ui.screens.MoreScreen
 import ru.homebug.remember.ui.screens.NotificationsScreen
 import ru.homebug.remember.ui.screens.PaymentsScreen
+import ru.homebug.remember.ui.screens.ReminderArchiveScreen
 import ru.homebug.remember.ui.screens.ReminderFormScreen
 import ru.homebug.remember.ui.screens.RemindersScreen
 import ru.homebug.remember.ui.screens.ServerFormScreen
@@ -62,6 +63,7 @@ private object Route {
     const val Payments = "payments"
     const val Notifications = "notifications"
     const val ReminderForm = "reminder_form"
+    const val ReminderArchive = "reminder_archive"
 }
 
 @Composable
@@ -76,18 +78,32 @@ fun MainScaffold(
     var tabName by rememberSaveable { mutableStateOf(Tab.Overview.name) }
     var route by rememberSaveable { mutableStateOf<String?>(null) }
     var editingReminderId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var copyingReminderId by rememberSaveable { mutableStateOf<Int?>(null) }
     val tab = runCatching { Tab.valueOf(tabName) }.getOrDefault(Tab.Overview)
 
     LaunchedEffect(openReminders) {
         if (openReminders) {
             tabName = Tab.Reminders.name
             route = null
+            editingReminderId = null
+            copyingReminderId = null
             onOpenRemindersHandled()
         }
     }
 
     BackHandler(enabled = route != null) {
-        route = if (route == Route.ExpenseForm) Route.Expenses else null
+        when {
+            route == Route.ExpenseForm -> route = Route.Expenses
+            route == Route.ReminderForm && copyingReminderId != null -> {
+                copyingReminderId = null
+                route = Route.ReminderArchive
+            }
+            else -> {
+                route = null
+                editingReminderId = null
+                copyingReminderId = null
+            }
+        }
     }
 
     when (route) {
@@ -140,21 +156,65 @@ fun MainScaffold(
             onClear = vm::clearNotifications,
         )
 
+        Route.ReminderArchive -> ReminderArchiveScreen(
+            data = data,
+            refreshing = data.archivedRemindersRefreshing,
+            onBack = { route = null },
+            onRefresh = vm::refreshArchivedReminders,
+            onCopy = { id ->
+                copyingReminderId = id
+                editingReminderId = null
+                route = Route.ReminderForm
+            },
+            onDelete = vm::deleteReminder,
+        )
+
         Route.ReminderForm -> {
             val reminder = editingReminderId?.let { id ->
                 data.reminders.firstOrNull { it.id == id }
             }
+            val copySource = copyingReminderId?.let { id ->
+                data.archivedReminders.firstOrNull { it.id == id }
+            }
             if (editingReminderId != null && reminder == null) {
-                LaunchedEffect(Unit) { route = null }
+                LaunchedEffect(Unit) {
+                    editingReminderId = null
+                    route = null
+                }
+            } else if (copyingReminderId != null && copySource == null) {
+                LaunchedEffect(Unit) {
+                    copyingReminderId = null
+                    route = Route.ReminderArchive
+                }
             } else {
                 ReminderFormScreen(
-                    reminder = reminder,
-                    onBack = { route = null },
-                    onSave = { payload ->
-                        if (reminder == null) {
-                            vm.createReminder(payload) { route = null }
+                    reminder = if (copySource == null) reminder else null,
+                    copyFrom = copySource,
+                    onBack = {
+                        if (copySource != null) {
+                            copyingReminderId = null
+                            route = Route.ReminderArchive
                         } else {
-                            vm.updateReminder(reminder.id, payload) { route = null }
+                            editingReminderId = null
+                            route = null
+                        }
+                    },
+                    onSave = { payload ->
+                        when {
+                            copySource != null -> vm.createReminder(payload) {
+                                copyingReminderId = null
+                                editingReminderId = null
+                                tabName = Tab.Reminders.name
+                                route = null
+                            }
+                            reminder != null -> vm.updateReminder(reminder.id, payload) {
+                                editingReminderId = null
+                                route = null
+                            }
+                            else -> vm.createReminder(payload) {
+                                editingReminderId = null
+                                route = null
+                            }
                         }
                     },
                 )
@@ -237,14 +297,20 @@ fun MainScaffold(
                         onRefresh = vm::refreshReminders,
                         onToggle = vm::toggleReminder,
                         onEdit = { id ->
+                            copyingReminderId = null
                             editingReminderId = id
                             route = Route.ReminderForm
                         },
                         onAdd = {
                             editingReminderId = null
+                            copyingReminderId = null
                             route = Route.ReminderForm
                         },
                         onDelete = vm::deleteReminder,
+                        onOpenArchive = {
+                            route = Route.ReminderArchive
+                            vm.refreshArchivedReminders()
+                        },
                     )
 
                     Tab.More -> MoreScreen(

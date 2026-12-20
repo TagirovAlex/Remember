@@ -24,7 +24,7 @@ from app.models import Base, Server, Setting, Subscription
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION_KEY = "schema_version"
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 _COLUMN_DEFS: dict[str, list[tuple[str, str]]] = {
     "users": [
@@ -50,6 +50,9 @@ _COLUMN_DEFS: dict[str, list[tuple[str, str]]] = {
         ("push_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
         ("push_updated_at", "DATETIME"),
     ],
+    "reminders": [
+        ("archived_at", "DATETIME"),
+    ],
 }
 
 _OWNER_TABLES = ("servers", "subscriptions", "one_time_expenses")
@@ -69,6 +72,7 @@ _CREATE_INDEXES: list[str] = [
     "CREATE UNIQUE INDEX uq_subscriptions_owner_name ON subscriptions(owner_id, name)",
     "CREATE INDEX ix_bot_subscribers_user_id ON bot_subscribers(user_id)",
     "CREATE INDEX ix_one_time_expenses_owner_id ON one_time_expenses(owner_id)",
+    "CREATE INDEX ix_reminders_owner_archived ON reminders(owner_id, archived_at)",
 ]
 
 
@@ -236,6 +240,8 @@ async def migrate_schema(session: AsyncSession) -> None:
         table = statement.split("ON ")[1].split("(")[0]
         columns = statement.split("(", 1)[1].rsplit(")", 1)[0]
         column_list = [c.strip() for c in columns.split(",")]
+        if not await _table_columns(session, table):
+            continue
         existing = await _table_indexes(session, table)
         if index_name in existing:
             continue
@@ -259,6 +265,20 @@ async def migrate_schema(session: AsyncSession) -> None:
             )
             await session.execute(text(f"CREATE INDEX {index_name} ON {table}({columns})"))
         changed = True
+
+    if await _table_columns(session, "reminders"):
+        result = await session.execute(
+            text(
+                "UPDATE reminders SET archived_at = COALESCE(last_sent_at, :now) "
+                "WHERE archived_at IS NULL AND is_active = 0 AND ("
+                "(recurrence = 'once' AND last_sent_at IS NOT NULL) OR "
+                "(last_sent_at IS NOT NULL AND next_at <= last_sent_at)"
+                ")"
+            ),
+            {"now": datetime.now(UTC).isoformat()},
+        )
+        if result.rowcount:
+            changed = True
 
     for old_theme, new_theme in (("light", "ops"), ("dark", "signal")):
         result = await session.execute(

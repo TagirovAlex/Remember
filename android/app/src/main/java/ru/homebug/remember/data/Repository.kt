@@ -117,6 +117,8 @@ class Repository(
 
     suspend fun reminders(): List<Reminder> = authed { api.reminders(it) }
 
+    suspend fun archivedReminders(): List<Reminder> = authed { api.archivedReminders(it) }
+
     suspend fun createReminder(payload: ReminderPatch): Reminder =
         authed { api.createReminder(it, payload) }
 
